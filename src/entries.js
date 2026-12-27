@@ -1,0 +1,58 @@
+// Writing entries to the database and publishing them to KV.
+import { normalOrg, checkIncident } from "../public/validate.js";
+import FIRST from "../data/incidents.json" with { type: "json" };
+
+export const toIncident = (r) => ({
+  id: r.id, org: r.org, country: r.country, date: r.date, started: r.started, startedKind: r.started_kind, status: r.status,
+  ai: r.ai, group: r.grp, groupStatus: r.grp_status, summary: r.summary, sources: JSON.parse(r.sources), logo: r.logo,
+  ...(r.record ? { record: r.record } : {}), ...(r.origin === "feed" ? { auto: true } : {}), rev: r.rev, changed: r.changed,
+});
+export const monthOf = (date) => date.slice(0, 7);
+export const markDirty = (env, ...dates) => [...new Set(dates.map(monthOf))].map((m) => env.DB.prepare("INSERT OR IGNORE INTO dirty (month) VALUES (?)").bind(m));
+
+const COLUMNS = ["id", "org", "org_key", "country", "date", "started", "started_kind", "status", "ai", "grp", "grp_status", "summary", "sources", "logo", "origin", "record", "rev", "changed"];
+/** Statements that add one checked entry and mark its month for publishing. */
+export function add(env, id, v, { origin, record = null, logo = "", now = Date.now() }) {
+  const row = [id, v.org, normalOrg(v.org), v.country, v.date, v.started, v.startedKind, v.status, v.ai, v.group, v.groupStatus, v.summary, JSON.stringify(v.sources), logo, origin, record, 0, new Date(now).toISOString()];
+  return [env.DB.prepare(`INSERT INTO incidents (${COLUMNS.join(", ")}) VALUES (${COLUMNS.map(() => "?").join(", ")})`).bind(...row), ...markDirty(env, v.date)];
+}
+
+/** The same organisation in the same country within 45 days counts as the same attack. */
+export const near = (a, b) => Math.abs(Date.parse(a) - Date.parse(b)) <= 45 * 864e5;
+export async function sameAttack(env, org, country, date) {
+  const { results } = await env.DB.prepare("SELECT * FROM incidents WHERE org_key = ?1 AND (country = ?2 OR country = 'ZZ' OR ?2 = 'ZZ')").bind(normalOrg(org), country).all();
+  return results.filter((r) => near(r.date, date));
+}
+
+/** Puts the hand-checked first entries in, once, on an empty site. */
+export async function firstEntries(env) {
+  if (await env.DB.prepare("SELECT 1 FROM incidents LIMIT 1").first()) return;
+  await env.DB.batch(FIRST.flatMap((i) => {
+    const { value, errors } = checkIncident(i);
+    if (errors) throw new Error(`${i.id}: ${JSON.stringify(errors)}`);
+    return add(env, i.id, value, { origin: "person", logo: i.logo || "" });
+  }));
+}
+
+/**
+ * Rewrites the published copy of every month that changed. The database is the source, so a write that is lost or
+ * lands late is put right by the next run. A month is only cleared from the list after KV accepted it.
+ */
+export async function publish(env, now = Date.now()) {
+  const { results: dirty } = await env.DB.prepare("SELECT month FROM dirty ORDER BY month DESC LIMIT 24").all();
+  for (const { month } of dirty) {
+    await env.DB.prepare("DELETE FROM dirty WHERE month = ?").bind(month).run(); // first, so a change made meanwhile marks it again
+    try {
+      const { results } = await env.DB.prepare("SELECT * FROM incidents WHERE date >= ? AND date < ? AND gone = '' ORDER BY date DESC, org").bind(month + "-01", month + "-32").all();
+      await env.DATA.put("month:" + month, JSON.stringify(results.map(toIncident)));
+    } catch (e) { await env.DB.batch(markDirty(env, month + "-01")); throw e; }
+  }
+  const [{ results: months }, { results: places }, feed] = await Promise.all([
+    env.DB.prepare("SELECT substr(date, 1, 7) AS month, count(*) AS n FROM incidents WHERE gone = '' GROUP BY 1 ORDER BY 1").all(),
+    env.DB.prepare("SELECT country, count(*) AS n FROM incidents WHERE gone = '' GROUP BY 1 ORDER BY 1").all(),
+    env.DB.prepare("SELECT ok_at, error FROM feeds WHERE name = 'incident-details'").first(),
+  ]);
+  const index = JSON.stringify({ months: Object.fromEntries(months.map((m) => [m.month, m.n])), countries: Object.fromEntries(places.map((p) => [p.country, p.n])), checked: feed?.ok_at || "" });
+  if (index !== await env.DATA.get("index")) await env.DATA.put("index", index);
+  return dirty.length;
+}

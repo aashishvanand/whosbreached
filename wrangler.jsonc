@@ -1,0 +1,25 @@
+{
+  // The bindings have no ids on purpose: the first deploy makes the KV store and the database, and later deploys find them again.
+  "name": "whosbreached",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/"] },
+  // Both domains are in the owner's Cloudflare account. A deploy connects them; .app and www send people to .com.
+  "routes": [
+    { "pattern": "whosbreached.com", "custom_domain": true },
+    { "pattern": "www.whosbreached.com", "custom_domain": true },
+    { "pattern": "whosbreached.app", "custom_domain": true }
+  ],
+  "triggers": { "crons": ["*/15 * * * *"] },
+  "kv_namespaces": [{ "binding": "DATA" }],                                 // what visitors read: months and logos
+  "d1_databases": [{ "binding": "DB", "database_name": "whosbreached" }], // what the site works with: entries, suggestions, the feed's place
+  "images": { "binding": "IMAGES" },
+  "ratelimits": [{ "name": "API_LIMIT", "namespace_id": "1001", "simple": { "limit": 60, "period": 60 } }], // the open API and /mcp, per visitor
+  "vars": {
+    "FEED_URL": "https://www.incidentdetails.com/api/v1",
+    "FEED_FROM": "2026-12-01",   // the calendar starts here
+    "FEED_REQUESTS": "45",       // most requests to the feed in one run; the Workers free plan allows 50 in all
+    "LOGO_STORE": "images"       // keeps logos in Cloudflare Images when the account has Images storage, and in KV when it doesn't
+  },
+  "observability": { "enabled": true }
+}
