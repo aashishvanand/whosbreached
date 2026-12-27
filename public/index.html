@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Who's Breached: cyber attacks, day by day</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="canonical" href="https://whosbreached.com/">
+<meta name="description" content="Cyber attacks on companies and public bodies, day by day, with the country, the cause and the news coverage.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Outfit:wght@600&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="wrap top">
+    <a class="home" id="home" href="/#calendar">Who's Breached</a>
+    <nav aria-label="Pages">
+      <a href="#calendar">Calendar</a>
+      <a href="#suggest">Suggest an attack</a>
+      <a href="#review" id="nav-review" hidden>Review <b id="pending"></b></a>
+    </nav>
+  </div>
+</header>
+
+<main id="calendar-page">
+  <section class="lead"><div class="wrap">
+    <h1 id="finding">Loading the calendar</h1>
+    <p id="finding-more"></p>
+  </div></section>
+
+  <section class="wrap filters" aria-label="Filters">
+    <label for="f-text">Search<input id="f-text" type="search" placeholder="Company or group" autocomplete="off"></label>
+    <label for="f-country">Country<select id="f-country"></select></label>
+    <label for="f-cause">Cause<select id="f-cause"></select></label>
+    <button id="f-clear" type="button" class="quiet" hidden>Clear filters</button>
+  </section>
+
+  <details class="wrap" id="subscribe" hidden>
+    <summary>Get these in your own calendar</summary>
+    <div class="cal">
+      <p><b id="cal-what">All attacks</b>. Pick a country or a cause above to get only those.</p>
+      <div class="acts"><a class="button go" id="cal-app" href="#calendar">Apple or Outlook</a><a class="button" id="cal-google" href="#calendar" target="_blank" rel="noopener noreferrer">Google Calendar</a></div>
+      <label for="cal-link">Or copy the link into any calendar app<input id="cal-link" type="url" readonly></label>
+      <button id="cal-copy" type="button">Copy link</button>
+      <p id="cal-note" role="status"></p>
+      <small>It arrives as a separate calendar that you can hide or remove at any time. There are never more than three entries a day, because a busy day becomes one entry with a list. They have no alerts and don't mark you as busy.</small>
+    </div>
+  </details>
+
+  <section class="wrap board">
+    <div class="month">
+      <div class="month-bar">
+        <button id="prev" type="button" aria-label="Previous month">&#8249;</button>
+        <h2 id="month-name" aria-live="polite"></h2>
+        <button id="next" type="button" aria-label="Next month">&#8250;</button>
+      </div>
+      <div class="week" aria-hidden="true"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span></div>
+      <div id="grid"></div>
+      <p class="note">Each attack sits on the day it was first reported. The entry also gives the day of the attack when that is known. An orange edge means AI was used, or the organisation, officials or the press say it may have been. Letters stand in where there is no logo yet.</p>
+    </div>
+    <div class="days">
+      <div class="days-bar"><h2 id="list-name" tabindex="-1"></h2><button id="whole" type="button" class="quiet" hidden>Show whole month</button></div>
+      <div id="list"></div>
+    </div>
+  </section>
+</main>
+
+<main id="suggest-page" hidden>
+  <section class="lead"><div class="wrap">
+    <h1>Suggest an attack</h1>
+    <p>A reviewer reads the article before anything shows on the calendar.</p>
+  </div></section>
+  <form id="suggest" class="wrap" novalidate>
+    <div class="two">
+      <label for="s-org">Company or public body<input id="s-org" name="org" maxlength="100" autocomplete="off"></label>
+      <label for="s-country">Country it is based in<select id="s-country" name="country"></select></label>
+      <label for="s-date">Day the news reported it<input id="s-date" name="date" type="date" min="2000-01-01"></label>
+      <label for="s-started">Day of the attack, if the article gives one<input id="s-started" name="started" type="date" min="2000-01-01"></label>
+    </div>
+    <label for="s-summary">What happened, in a sentence or two<textarea id="s-summary" name="summary" maxlength="300" rows="3"></textarea></label>
+    <fieldset>
+      <legend>What caused it, according to the article</legend>
+      <label class="tick" for="s-ai"><input id="s-ai" name="ai" type="checkbox"><span>AI was used in the attack</span></label>
+      <label for="s-group">Hacking group, if the article names one<input id="s-group" name="group" maxlength="60" autocomplete="off"></label>
+    </fieldset>
+    <label for="s-news">News article address<input id="s-news" name="news" type="url" inputmode="url" placeholder="https://" maxlength="600" autocomplete="off"></label>
+    <label for="s-logoUrl">Company logo address<input id="s-logoUrl" name="logoUrl" type="url" inputmode="url" placeholder="https://" maxlength="600" autocomplete="off"><small>Any Wikipedia or Wikimedia logo link works. From other sites, use a PNG, JPEG, WebP or GIF under 200 KB. We keep our own copy.</small></label>
+    <label class="trap" for="s-website" aria-hidden="true">Leave this empty<input id="s-website" name="website" tabindex="-1" autocomplete="off"></label>
+    <div id="turnstile"></div>
+    <p id="s-note" role="status"></p>
+    <button id="s-send" class="go">Send for review</button>
+  </form>
+</main>
+
+<main id="review-page" hidden>
+  <section class="lead"><div class="wrap">
+    <h1>Review suggestions</h1>
+    <p id="r-lead"></p>
+  </div></section>
+  <div class="wrap">
+    <form id="signin" hidden>
+      <label for="r-key">Reviewer key<input id="r-key" type="password" autocomplete="current-password"></label>
+      <button id="r-open" class="go">Open the queue</button>
+      <p id="r-signin-note" role="status"></p>
+    </form>
+    <div id="queue"></div>
+  </div>
+</main>
+
+<footer><div class="wrap">
+  <p><b>How sure is it?</b> "Confirmed" means the organisation or an authority said so. "Not confirmed" means credible news has it and the organisation hasn't said so. A hacking group's name shows as "claimed" until an authority, the organisation or a security firm says it was them.</p>
+  <p id="fresh-note"></p>
+  <p>For AI agents and programs: <a href="/llms.txt">how to look this data up</a>.</p>
+  <p>Most entries come from <a href="https://www.incidentdetails.com" target="_blank" rel="noopener noreferrer">Incident Details</a> by CE Cyber Experts, used under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>. We shorten the text, and we leave out attacks that only the attacker talks about. Logos nobody sent in come from Wikimedia Commons, public domain files only.</p>
+  <p>Company names and logos belong to their owners and only show who was attacked.</p>
+  <p id="foot-note"></p>
+</div></footer>
+<script type="module" src="app.js"></script>
+</body>
+</html>

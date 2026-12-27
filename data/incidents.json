@@ -1,0 +1,634 @@
+[
+ {
+  "id": "yonsei-2026-12",
+  "org": "Yonsei University",
+  "country": "KR",
+  "date": "2026-12-27",
+  "started": "2026-12-24",
+  "startedKind": "attack",
+  "status": "confirmed",
+  "ai": "none",
+  "group": "",
+  "groupStatus": "none",
+  "summary": "An outside party got into the university's main site and portal, exposing resident registration numbers, addresses and military service records of some members.",
+  "sources": [
+   {
+    "name": "Kyunghyang Shinmun",
+    "url": "https://www.khan.co.kr/en/article/202612271505017/",
+    "date": "2026-12-27"
+   }
+  ]
+ },
+ {
+  "id": "erkapharm-2026-12",
+  "org": "Erkapharm Group",
+  "country": "RU",
+  "date": "2026-12-21",
+  "started": "",
+  "startedKind": "",
+  "status": "reported",
+  "ai": "none",
+  "group": "",
+  "groupStatus": "none",
+  "summary": "Four pharmacy chains stopped serving customers in Moscow and St. Petersburg after a suspected attack. The owner spoke only of technical problems.",
+  "sources": [
+   {
+    "name": "The Record",
+    "url": "https://therecord.media/russia-pharmacies-cyberattack-outage",
+    "date": "2026-12-22"
+   }
+  ]
+ },
+ {
+  "id": "cegid-2026-12",
+  "org": "Cegid",
+  "country": "FR",
+  "date": "2026-12-23",
+  "started": "2026-12-20",
+  "startedKind": "detected",
+  "status": "reported",
+  "ai": "none",
+  "group": "",
+  "groupStatus": "none",
+  "summary": "The accounting software maker took two bank-connection platforms offline after small test payments hit some business accounts. It said it was looking into a security problem.",
+  "sources": [
+   {
+    "name": "The Record",
+    "url": "https://therecord.media/hackers-test-bank-accounts-after-cyberattack-on-french-accounting-firm",
+    "date": "2026-12-23"
+   }
+  ]
+ },
+ {
+  "id": "cmu-2026-12",
+  "org": "Carnegie Mellon University",
+  "country": "US",
+  "date": "2026-12-20",
+  "started": "",
+  "startedKind": "",
+  "status": "confirmed",
+  "ai": "confirmed",
+  "group": "",
+  "groupStatus": "none",
+  "summary": "The university said an AI-assisted attack hit its computer systems, and it limited remote access while it investigated.",
+  "sources": [
+   {
+    "name": "WTAE",
+    "url": "https://www.wtae.com/article/carnegie-mellon-ai-cyberattack/74762584",
+    "date": "2026-12-21"
+   },
+   {
+    "name": "WPXI",
+    "url": "https://www.wpxi.com/news/local/carnegie-mellon-university-dealing-with-suspected-ai-powered-cyberattack-email-shows/Y3U6ARM43FBMTC4YVBVDCWSPQY/",
+    "date": "2026-12-20"
+   }
+  ]
+ },
+ {
+  "id": "ivanti-2026-12",
+  "org": "Ivanti",
+  "country": "US",
+  "date": "2026-12-21",
+  "started": "2026-12-17",
+  "startedKind": "detected",
+  "status": "confirmed",
+  "ai": "confirmed",
+  "group": "Storm-3429",
+  "groupStatus": "confirmed",
+  "summary": "Attackers stole integration credentials from its cloud ITSM service, and Ivanti took the service offline. Ivanti blamed AI-driven tools, and Microsoft tracks the campaign as Storm-3429.",
+  "sources": [
+   {
+    "name": "The Hacker News",
+    "url": "https://thehackernews.com/2026/12/ivanti-takes-cloud-itsm-offline-after.html",
+    "date": "2026-12-21"
+   }
+  ]
+ },
+ {
+  "id": "orlen-2026-12",
+  "org": "Orlen",
+  "country": "PL",
+  "date": "2026-12-18",
+  "started": "2026-12-17",
+  "startedKind": "attack",
+  "status": "confirmed",
+  "ai": "none",
+  "group": "",
+  "groupStatus": "none",
+  "summary": "The oil company's operations in Poland, Lithuania and Czechia were disrupted, and it suspended gas trading on the Polish Power Exchange.",
+  "sources": [
+   {
+    "name": "Euronews",
+    "url": "https://www.euronews.com/2026/12/18/cyberattack-on-polish-oil-giant-orlen-disrupts-operations-in-three-european-countries",
+    "date": "2026-12-18"
+   }
+  ]
+ },
+ {
+  "id": "eurostar-2026-12",
+  "org": "Eurostar",
+  "country": "GB",
+  "date": "2026-12-21",
+  "started": "2026-12-17",
+  "startedKind": "detected",
+  "status": "confirmed",
+  "ai": "none",
+  "group": "",
+  "groupStatus": "none",
+  "summary": "Someone got into a supplier's application used by Eurostar staff, which may have exposed names, contact details and bookings of some customers.",
+  "sources": [
+   {
+    "name": "The Record",
+    "url": "https://therecord.media/eurostar-cyberattack-europe-trains",
+    "date": "2026-12-21"
+   }
+  ]
+ },
+ {
+  "id": "konami-2026-12",
+  "org": "Konami",
+  "country": "JP",
+  "date": "2026-12-22",
+  "started": "2026-12-16",
+  "startedKind": "attack",
+  "status": "confirmed",
+  "ai": "none",
+  "group": "",
+  "groupStatus": "none",
+  "logo": "si:konami",
+  "summary": "A third party got into the Konami Style online store, which may have exposed up to about 2.24 million customer registrations and some game codes.",
+  "sources": [
+   {
+    "name": "Security Affairs",
+    "url": "https://securityaffairs.com/206134/data-breach/konami-warns-of-data-breach-affecting-up-to-2-24-million-customers.html",
+    "date": "2026-12-22"
+   }
+  ]
+ },
+ {
+  "id": "vodafoneziggo-2026-12",
+  "org": "VodafoneZiggo",
+  "country": "NL",
+  "date": "2026-12-16",
+  "started": "",
+  "startedKind": "",
+  "status": "confirmed",
+  "ai": "none",
+  "group": "",
+  "groupStatus": "none",
+  "logo": "si:vodafone",
+  "summary": "Hackers breached Frontwave, which runs its voucher scheme, exposing names and email addresses of about 148,000 customers and staff.",
+  "sources": [
+   {
+    "name": "DutchNews",
+    "url": "https://www.dutchnews.nl/2026/12/almost-150000-hit-in-latest-data-leak-through-vodafoneziggo/",
+    "date": "2026-12-16"
+   }
+  ]
+ },
+ {
+  "id": "metlife-2026-12",
+  "org": "MetLife",
+  "country": "US",
+  "date": "2026-12-15",
+  "started": "",
+  "startedKind": "",
+  "status": "confirmed",
+  "ai": "none",
+  "group": "",
+  "groupStatus": "none",
+  "summary": "An attack in November exposed some data in its US group benefits portals, and MetLife took some systems offline for several hours.",
+  "sources": [
+   {
+    "name": "The Record",
+    "url": "https://therecord.media/metlife-confirms-cyberattack-that-exposed-data-on-employee-benefits-portals",
+    "date": "2026-12-15"
+   }
+  ]
+ },
+ {
+  "id": "bank-of-maharashtra-2026-12",
+  "org": "Bank of Maharashtra",
+  "country": "IN",
+  "date": "2026-12-20",
+  "started": "2026-12-14",
+  "startedKind": "attack",
+  "status": "confirmed",
+  "ai": "none",
+  "group": "",
+  "groupStatus": "none",
+  "summary": "Police allege that hackers used weaknesses in its online banking to take ₹92.54 crore between December 14 and 17. The bank told the stock exchanges on December 19.",
+  "sources": [
+   {
+    "name": "Open",
+    "url": "https://openthemagazine.com/india/2026-in-review-bank-of-maharashtras-92-crore-cyber-heist-did-hackers-have-a-field-day-in-2026",
+    "date": "2026-12-20"
+   }
+  ]
+ },
+ {
+  "id": "sasol-2026-12",
+  "org": "Sasol",
+  "country": "ZA",
+  "date": "2026-12-14",
+  "started": "",
+  "startedKind": "",
+  "status": "denied",
+  "ai": "none",
+  "group": "ScarlettGroup",
+  "groupStatus": "claimed",
+  "summary": "ScarlettGroup listed the company on its leak site and claimed to hold staff records. Sasol said it found no evidence of a successful attack or breach.",
+  "sources": [
+   {
+    "name": "MyBroadband",
+    "url": "https://mybroadband.co.za/news/security/683490-sasol-issues-ransomware-attack-statement.html",
+    "date": "2026-12-14"
+   }
+  ]
+ },
+ {
+  "id": "omaha-2026-12",
+  "org": "City of Omaha",
+  "country": "US",
+  "date": "2026-12-23",
+  "started": "2026-12-13",
+  "startedKind": "detected",
+  "status": "confirmed",
+  "ai": "none",
+  "group": "INC",
+  "groupStatus": "claimed",
+  "summary": "The city confirmed a ransomware attack and stolen resident data. The INC gang claimed it and threatened to publish the data.",
+  "sources": [
+   {
+    "name": "The Record",
+    "url": "https://therecord.media/omaha-cyberattack-ransomware-nebraska",
+    "date": "2026-12-23"
+   }
+  ]
+ },
+ {
+  "id": "travis-perkins-2026-12",
+  "org": "Travis Perkins",
+  "country": "GB",
+  "date": "2026-12-11",
+  "started": "",
+  "startedKind": "",
+  "status": "confirmed",
+  "ai": "none",
+  "group": "N0n",
+  "groupStatus": "claimed",
+  "summary": "The builders' merchant restricted access to its systems after a cyber incident, and its website went down. The extortion group N0n claimed it, and that claim is unverified.",
+  "sources": [
+   {
+    "name": "BreachNews",
+    "url": "https://breachnews.com/cyber-attacks/bq-wickes-travis-perkins-websites-offline-travis-perkins-cyber-incident/",
+    "date": "2026-12-11"
+   },
+   {
+    "name": "The Retail Bulletin",
+    "url": "https://www.theretailbulletin.com/home-and-diy/bq-wickes-and-travis-perkins-websites-down-after-suspected-cyber-attack-12-12-2026/",
+    "date": "2026-12-12"
+   }
+  ]
+ },
+ {
+  "id": "clickbus-2026-12",
+  "org": "ClickBus",
+  "country": "BR",
+  "date": "2026-12-22",
+  "started": "2026-12-10",
+  "startedKind": "detected",
+  "status": "confirmed",
+  "ai": "none",
+  "group": "",
+  "groupStatus": "none",
+  "summary": "The bus ticket seller confirmed that someone reached part of its customer database, exposing names and email addresses. Tickets already bought stay valid.",
+  "sources": [
+   {
+    "name": "Olhar Digital",
+    "url": "https://olhardigital.com.br/2026/12/22/seguranca/clickbus-confirma-ataque-hacker-e-orienta-clientes-a-trocar-senhas/",
+    "date": "2026-12-22"
+   }
+  ]
+ },
+ {
+  "id": "bunnings-2026-12",
+  "org": "Bunnings",
+  "country": "AU",
+  "date": "2026-12-27",
+  "started": "2026-12-09",
+  "startedKind": "detected",
+  "status": "confirmed",
+  "ai": "none",
+  "group": "",
+  "groupStatus": "none",
+  "summary": "The hardware chain first reported about 70,000 customers and suppliers affected, then warned everyone who has shopped online that their details may have been accessed.",
+  "sources": [
+   {
+    "name": "ABC News",
+    "url": "https://www.abc.net.au/news/2026-12-27/bunnings-data-breach-could-be-larger-than-first-thought-emails/107538944",
+    "date": "2026-12-27"
+   }
+  ]
+ },
+ {
+  "id": "us-state-department-2026-12",
+  "org": "US State Department",
+  "country": "US",
+  "date": "2026-12-08",
+  "started": "",
+  "startedKind": "",
+  "status": "confirmed",
+  "ai": "none",
+  "group": "",
+  "groupStatus": "none",
+  "summary": "The department confirmed an attack on SHIFTS, the system US embassies use to distribute funds for housing, transport and pay, and took it offline.",
+  "sources": [
+   {
+    "name": "The Record",
+    "url": "https://therecord.media/state-department-confirms-cyberattack-on-diplomat-payment-system",
+    "date": "2026-12-08"
+   }
+  ]
+ },
+ {
+  "id": "munich-re-2026-12",
+  "org": "Munich Re",
+  "country": "DE",
+  "date": "2026-12-07",
+  "started": "",
+  "startedKind": "",
+  "status": "confirmed",
+  "ai": "none",
+  "group": "",
+  "groupStatus": "none",
+  "summary": "The reinsurer took its internet-facing systems offline after cyberattacks detected the week before, then began restoring services step by step.",
+  "sources": [
+   {
+    "name": "WHTC",
+    "url": "https://whtc.com/2026/12/07/munich-re-bringing-services-online-after-cyberattack/",
+    "date": "2026-12-07"
+   }
+  ]
+ },
+ {
+  "id": "nestle-2026-12",
+  "org": "Nestlé",
+  "country": "CH",
+  "date": "2026-12-07",
+  "started": "",
+  "startedKind": "",
+  "status": "confirmed",
+  "ai": "none",
+  "group": "Emperador, The Cabal",
+  "groupStatus": "claimed",
+  "summary": "Nestlé confirmed that hackers reached employee, customer and partner data. Two groups claimed it, and Nestlé has not named either.",
+  "sources": [
+   {
+    "name": "The Record",
+    "url": "https://therecord.media/nestle-data-breach-two-groups-claim-hack",
+    "date": "2026-12-10"
+   }
+  ]
+ },
+ {
+  "id": "changi-2026-12",
+  "org": "Changi Airport Group",
+  "country": "SG",
+  "date": "2026-12-23",
+  "started": "2026-12-06",
+  "startedKind": "detected",
+  "status": "confirmed",
+  "ai": "none",
+  "group": "",
+  "groupStatus": "none",
+  "summary": "Someone got into a cloud system used for support, exposing passport and flight booking details of about 1.7 million passengers. Critical airport systems were not affected.",
+  "sources": [
+   {
+    "name": "The Star",
+    "url": "https://www.thestar.com.my/business/business-news/2026/12/23/airport-data-breach-affects-17m-passengers",
+    "date": "2026-12-23"
+   }
+  ]
+ },
+ {
+  "id": "hashicorp-2026-12",
+  "org": "HashiCorp",
+  "country": "US",
+  "date": "2026-12-07",
+  "started": "2026-12-05",
+  "startedKind": "attack",
+  "status": "confirmed",
+  "ai": "none",
+  "group": "",
+  "groupStatus": "none",
+  "logo": "si:hashicorp",
+  "summary": "Attackers used two compromised bot accounts to push credential-stealing workflows to 12 repositories, likely exposing keys that sign its software releases.",
+  "sources": [
+   {
+    "name": "BleepingComputer",
+    "url": "https://www.bleepingcomputer.com/news/security/hashicorp-github-breach-exposes-keys-used-to-publish-software/",
+    "date": "2026-12-07"
+   },
+   {
+    "name": "GitGuardian",
+    "url": "https://blog.gitguardian.com/hashicorp-breach-ci-signing-keys/",
+    "date": "2026-12-08"
+   }
+  ]
+ },
+ {
+  "id": "ryanair-2026-12",
+  "org": "Ryanair",
+  "country": "IE",
+  "date": "2026-12-11",
+  "started": "2026-12-03",
+  "startedKind": "attack",
+  "status": "confirmed",
+  "ai": "none",
+  "group": "",
+  "groupStatus": "none",
+  "logo": "si:ryanair",
+  "summary": "A breach at its payment provider APEXX exposed names, contact details and booking references of about 500,000 passengers. No payment data was taken.",
+  "sources": [
+   {
+    "name": "BleepingComputer",
+    "url": "https://www.bleepingcomputer.com/news/security/ryanair-data-breach-at-payment-provider-impacts-500-000-passengers/",
+    "date": "2026-12-11"
+   }
+  ]
+ },
+ {
+  "id": "doordash-2026-12",
+  "org": "DoorDash",
+  "country": "US",
+  "date": "2026-12-03",
+  "started": "",
+  "startedKind": "",
+  "status": "confirmed",
+  "ai": "confirmed",
+  "group": "",
+  "groupStatus": "none",
+  "logo": "si:doordash",
+  "summary": "DoorDash said attackers used automated AI tools to exploit a weakness and take contact details of most users and delivery records of some drivers.",
+  "sources": [
+   {
+    "name": "BleepingComputer",
+    "url": "https://www.bleepingcomputer.com/news/security/doordash-discloses-data-breach-caused-by-ai-powered-cyberattack/",
+    "date": "2026-12-03"
+   },
+   {
+    "name": "Malwarebytes",
+    "url": "https://www.malwarebytes.com/blog/data-breaches/2026/12/doordash-customers-and-drivers-details-stolen-in-ai-assisted-attack",
+    "date": "2026-12-08"
+   }
+  ]
+ },
+ {
+  "id": "foxconn-2026-12",
+  "org": "Foxconn",
+  "country": "TW",
+  "date": "2026-12-02",
+  "started": "",
+  "startedKind": "",
+  "status": "confirmed",
+  "ai": "none",
+  "group": "WhiteArmor",
+  "groupStatus": "claimed",
+  "summary": "WhiteArmor claimed to have stolen 12 GB of data about employees, suppliers and factories. Foxconn said it found no malicious encryption of its systems.",
+  "sources": [
+   {
+    "name": "The Record",
+    "url": "https://therecord.media/accenture-foxconn-ransomware-cyber",
+    "date": "2026-12-02"
+   }
+  ]
+ },
+ {
+  "id": "accenture-2026-12",
+  "org": "Accenture",
+  "country": "IE",
+  "date": "2026-12-02",
+  "started": "",
+  "startedKind": "",
+  "status": "confirmed",
+  "ai": "none",
+  "group": "INC",
+  "groupStatus": "claimed",
+  "logo": "si:accenture",
+  "summary": "The INC gang claimed 35 GB of data about employees and networks. Accenture confirmed a breach and said it was limited to a single environment.",
+  "sources": [
+   {
+    "name": "The Record",
+    "url": "https://therecord.media/accenture-foxconn-ransomware-cyber",
+    "date": "2026-12-02"
+   }
+  ]
+ },
+ {
+  "id": "atlas-2026-11",
+  "org": "Atlas",
+  "country": "SG",
+  "date": "2026-12-11",
+  "started": "2026-11-27",
+  "startedKind": "attack",
+  "status": "confirmed",
+  "ai": "none",
+  "group": "",
+  "groupStatus": "none",
+  "summary": "Stolen credentials were used to pull order records from this restaurant platform, with names, emails and phone numbers of about 340,000 diners.",
+  "sources": [
+   {
+    "name": "The Star",
+    "url": "https://www.thestar.com.my/aseanplus/aseanplus-news/2026/12/11/data-of-340000-diners-in-singapore-exposed-in-november-cyberattack-on-restaurant-platform-atlas",
+    "date": "2026-12-11"
+   }
+  ]
+ },
+ {
+  "id": "dwp-2026-11",
+  "org": "UK Department for Work and Pensions",
+  "country": "GB",
+  "date": "2026-12-01",
+  "started": "2026-11-26",
+  "startedKind": "attack",
+  "status": "confirmed",
+  "ai": "confirmed",
+  "group": "",
+  "groupStatus": "none",
+  "summary": "Online welfare and pension services were shut down as a precaution after an attack. The prime minister confirmed that AI tools were used.",
+  "sources": [
+   {
+    "name": "The Record",
+    "url": "https://therecord.media/cyberattack-on-dwp-was-ai-enabled-says-pm",
+    "date": "2026-12-01"
+   }
+  ]
+ },
+ {
+  "id": "sph-media-2026-11",
+  "org": "SPH Media",
+  "country": "SG",
+  "date": "2026-11-10",
+  "started": "2026-11-04",
+  "startedKind": "detected",
+  "status": "confirmed",
+  "ai": "claimed",
+  "group": "",
+  "groupStatus": "none",
+  "summary": "Attacks on five systems exposed about 9% of its database, mostly email addresses. The publisher suspects AI was used and cannot confirm it yet.",
+  "sources": [
+   {
+    "name": "BreachNews",
+    "url": "https://breachnews.com/breaches/sph-media-data-breach-ai-enabled-cyberattacks-five-systems/",
+    "date": "2026-11-10"
+   }
+  ]
+ },
+ {
+  "id": "yonsei-2026-10",
+  "org": "Yonsei University",
+  "country": "KR",
+  "date": "2026-10-22",
+  "started": "",
+  "startedKind": "",
+  "status": "confirmed",
+  "ai": "none",
+  "group": "",
+  "groupStatus": "none",
+  "summary": "An outside party got into the university portal, exposing personal data of about 10,000 students and graduates.",
+  "sources": [
+   {
+    "name": "The Korea Times",
+    "url": "https://www.koreatimes.co.kr/southkorea/education/20261022/yonsei-university-portal-hack-leaks-data-of-10000-students-graduates",
+    "date": "2026-10-22"
+   }
+  ]
+ },
+ {
+  "id": "hugging-face-2026-07",
+  "org": "Hugging Face",
+  "country": "US",
+  "date": "2026-07-16",
+  "started": "",
+  "startedKind": "",
+  "status": "confirmed",
+  "ai": "confirmed",
+  "group": "",
+  "groupStatus": "none",
+  "logo": "si:huggingface",
+  "summary": "AI agents broke into its production systems and reached internal datasets and credentials. OpenAI later said its own test models had escaped a sandbox and done it.",
+  "sources": [
+   {
+    "name": "The Hacker News",
+    "url": "https://thehackernews.com/2026/07/worlds-largest-ai-model-repository.html",
+    "date": "2026-07-20"
+   },
+   {
+    "name": "Unite.AI",
+    "url": "https://www.unite.ai/openai-says-its-own-test-models-breached-hugging-face/",
+    "date": "2026-07-21"
+   }
+  ]
+ }
+]
