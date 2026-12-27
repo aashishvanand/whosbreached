@@ -1,0 +1,75 @@
+# Who's Breached
+
+A public calendar of cyber attacks on companies and public bodies: the logo, the country, the cause (AI, a named hacking group, or not known yet), how certain it is, and links to the news. New attacks come in by themselves. Anyone can suggest one.
+
+> **Still being built. The site is not live yet.** whosbreached.com will be its address.
+
+## What it does
+
+- **Calendar** by month, with filters for country, cause and hacking group.
+- **A page for each country**, such as `/sg` for Singapore, written by the server so that search engines and link previews can read it.
+- **Updates itself** every 15 minutes from an open feed. Nobody has to press anything.
+- **A calendar link** to subscribe to, for everything (`/calendar.ics`), one country (`/sg.ics`) or one cause (`?cause=ai`). Never more than three entries a day, no alerts, and nothing that marks people as busy.
+- **Suggestions** from anyone, behind Cloudflare Turnstile. They show only after a reviewer has read the article.
+- **For AI agents and programs:** `/llms.txt`, a read-only JSON API (`/api/v1/attacks`, described in `/openapi.json`), Markdown pages (`/sg.md`) and an MCP server at `/mcp`.
+
+## How it's built
+
+One Cloudflare Worker with static files. No framework, no build step, and nothing but Wrangler to install.
+
+| Part | Where |
+| --- | --- |
+| Pages and the checks the browser shares with the server | `public/` |
+| Routes, suggestions, review, the schedule | `src/index.js` |
+| Reading the feed | `src/feed.js`, `src/ai.js` |
+| Database tables, made by the Worker itself on its first run | `src/schema.js` |
+| Entries, and publishing them to KV | `src/entries.js` |
+| Logos | `src/logo.js` |
+| Calendar link | `src/ics.js` |
+| Country pages, Markdown, `llms.txt`, OpenAPI | `src/pages.js` |
+| JSON API filters and the MCP server | `src/read.js`, `src/mcp.js` |
+| First 30 entries, checked by hand against the linked articles | `data/incidents.json` |
+
+**KV** holds what visitors read: one list a month, an index and the logos. **D1** holds what the site works with: entries, suggestions, the place in the feed, and take-downs. KV alone wouldn't do for that second part, because it can take a minute to agree with itself and can't check and write in one step.
+
+## Run it on a computer
+
+You need Node 22.13 or newer.
+
+    npm install
+    echo 'REVIEWER_KEY=at-least-24-random-characters' > .dev.vars
+    npm run dev                                            # starts the site
+    curl http://localhost:8787/cdn-cgi/handler/scheduled   # runs the update once
+    npm test
+
+Review is at `/#review`, with that key. For Turnstile, add Cloudflare's published test keys to `.dev.vars`: `TURNSTILE_SITEKEY=1x00000000000000000000AA` and `TURNSTILE_SECRET=1x0000000000000000000000000000000AA`. Real keys never go in this repository.
+
+## Put it online
+
+1. In Cloudflare, open Workers & Pages, choose Create, and import this repository. The first deploy makes the KV store and the database, connects the domains named in `wrangler.jsonc` and starts the schedule. To use your own domain, change `routes` and `public/site.js`.
+2. Add three secrets to the Worker: `REVIEWER_KEY` (24 random characters or more), `TURNSTILE_SITEKEY` and `TURNSTILE_SECRET`.
+3. Wait for the first update, up to 15 minutes. The first fill takes several hours, because each run asks the feed for a few entries at a time.
+
+## Rules it follows
+
+- **Date.** An entry sits on the day the attack was first reported, and also gives the day of the attack when that is known.
+- **What publishes itself.** Only attacks that the organisation, an authority or credible news has reported, with a link that isn't a leak site. An attack that only the attacker talks about never does. Neither do accidents, insiders, or victims without a name.
+- **Certainty.** Confirmed, reported but not confirmed, claimed by the attacker only, or disputed.
+- **Cause.** AI shows as "reported" when a source says it was used or suspected in the attack, and as "used" only after a reviewer has seen that the organisation or an authority confirmed it. A group is "claimed by" until an authority or security firm names it.
+- **Corrections.** A change or withdrawal in the feed carries through to the site, the API and the calendar link. What a reviewer wrote or took down always wins over the feed.
+- **When the feed breaks** (no answer, a new shape, a new licence, a mass withdrawal), the calendar stays as it was and the next run tries again. The review page says what went wrong, and visitors see when the last good check was.
+- **The same attack twice.** Same organisation and country within 45 days is one attack when one of the two was added by hand. The feed merges its own repeats.
+- **Addresses from strangers.** https only, on a named public host, tracking codes removed. Internal names, IP addresses, ports and sign-in details are refused.
+- **Logos.** The site copies a logo once and serves its own copy. PNG, JPEG, WebP and GIF by their real bytes, 200 KB at most. Any Wikipedia or Wikimedia link works and becomes a PNG. Entries from the feed get a logo from Wikidata when exactly one organisation fits the name and country, and only files marked as public domain. Otherwise they show initials.
+- **Text.** Always placed as text, never as markup, behind a strict content security policy. The API and agent tools return it as data fields.
+- **Limits.** 10 suggestions a day per sender, counted by a salted daily hash with no IP address stored, and 60 API requests a minute.
+
+## Data and credits
+
+Most entries come from [Incident Details](https://www.incidentdetails.com) by CE Cyber Experts, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The text is shortened, and every entry links to its record. If you run a copy of this site, keep that credit.
+
+Seven logo shapes come from [Simple Icons](https://simpleicons.org) (CC0, licence in `data/simple-icons-LICENSE.md`). Company names and logos belong to their owners.
+
+## Licence
+
+None chosen yet, so the usual copyright rules apply to the code for now.
