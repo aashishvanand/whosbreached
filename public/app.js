@@ -87,8 +87,8 @@ function draw() {
   $("f-clear").hidden = !filtered;
 
   const ai = inMonth.filter((i) => i.ai !== "none").length, places = new Set(inMonth.map((i) => i.country)).size;
-  $("finding").textContent = `${inMonth.length.toLocaleString("en")} ${filtered ? (inMonth.length === 1 ? "match" : "matches") : (inMonth.length === 1 ? "attack" : "attacks")} reported in ${$("f-country").value && $("f-country").value !== "ZZ" ? country($("f-country").value) + ", " : ""}${monthName(month)}`;
-  $("finding-more").textContent = inMonth.length ? `In ${plural(places, "country", "countries")}. ${ai ? `${ai === 1 ? "AI was used, or may have been, in 1 of them." : `AI was used, or may have been, in ${ai} of them.`}` : "None is linked to AI so far."}` : "Nothing on the calendar for this month yet.";
+  $("finding").textContent = `${inMonth.length.toLocaleString("en")} ${inMonth.length === 1 ? "attack" : "attacks"} reported in ${$("f-country").value && $("f-country").value !== "ZZ" ? country($("f-country").value) + ", " : ""}${monthName(month)}`;
+  $("finding-more").textContent = inMonth.length ? `${places > 1 ? `In ${plural(places, "country", "countries")}. ` : ""}${ai ? `${ai === 1 ? "AI was used, or may have been, in 1 of them." : `AI was used, or may have been, in ${ai} of them.`}` : "None is linked to AI so far."}` : filtered ? "Nothing matches your filters this month." : "Nothing on the calendar for this month yet.";
 
   $("month-name").textContent = monthName(month);
   $("next").disabled = month >= today.slice(0, 7);
