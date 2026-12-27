@@ -1,0 +1,87 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFeed, shorten, toEntry } from "../src/feed.js";
+import { usedAI } from "../src/ai.js";
+import { firstEntries, publish } from "../src/entries.js";
+import { testEnv, record } from "./help/env.js";
+import { NOW, save } from "./help/feed.js";
+
+const rows = async (env, where = "1") => (await env.DB.prepare(`SELECT * FROM incidents WHERE ${where} ORDER BY id`).all()).results;
+const run = (env, feed) => readFeed(env, { fetcher: feed.fetcher, now: NOW });
+const month = async (env) => { await publish(env); return JSON.parse((await env.DATA.get("month:2026-12")) || "[]"); };
+
+test("what may publish itself", () => {
+  const why = (o) => toEntry(record(o), NOW).skip;
+  assert.equal(why({}), undefined);
+  assert.equal(why({ classification: { confidence: "claimed" } }), "claim only");
+  assert.equal(why({ state: "withdrawn" }), "withdrawn");
+  assert.equal(why({ victim: { name: "Undisclosed Spanish organization" } }), "no single named organisation");
+  assert.equal(why({ victim: { name: "ScreenConnect customers" } }), "no single named organisation");
+  assert.equal(why({ references: ["https://www.ransomlook.io/x", "https://news.google.com/rss/a", "http://plain.example.com/"] }), "no news link");
+  assert.equal(why({ classification: { confidence: "confirmed", causes: ["ICE-503"] } }), "not an attack");
+  assert.equal(why({ title: "File sent to the wrong customer", summary: "A shop sent an order file to the wrong customer." }), "not an attack");
+  assert.equal(why({ dates: { disclosed: "2027-02-01" } }), "no usable date");
+  assert.equal(toEntry(record({ victim: { countries: [] } }), NOW).entry.country, "ZZ");
+});
+test("text from the feed is cleaned, and its links are checked", () => {
+  const { entry } = toEntry(record({ summary: "<img src=x onerror=alert(1)> attackers got in\u202e.", references: ["javascript:alert(1)", "https://10.0.0.1/", "https://a.example.com/1?utm_source=rss", "https://a.example.com/2"] }), NOW);
+  assert.ok(!entry.summary.includes("\u202e")); assert.deepEqual(entry.sources.map((s) => s.url), ["https://a.example.com/1"]);
+});
+test("groups: claimed unless an authority or security firm named them", () => {
+  const as = (basis) => toEntry(record({ actors: [{ name: "Some Group", attribution: { basis } }] }), NOW).entry.groupStatus;
+  assert.deepEqual([as("self-claimed"), as(null), as("press-report"), as("vendor-report"), as("government-attribution")], ["claimed", "claimed", "claimed", "confirmed", "confirmed"]);
+});
+test("AI counts only when it was used in the attack", () => {
+  for (const s of ["DoorDash: attackers using AI tools take user contact details", "The chief executive said the attack was AI-assisted.", "The agency suspects the attacker used AI but has not said how.", "Traces point to an offensive AI system.", "Officials suspect AI was used."]) assert.ok(usedAI(s), s);
+  for (const s of ["AI music platform Suno breach exposes 55 million accounts", "Uber discloses breach after AI vendor Fireworks AI was compromised", "It says the incident is unrelated to the AI-assisted attack on the permit system.", "Attackers abused a flaw in Meta's AI-assisted recovery tool", "There is no evidence that AI was used.", "Internal code copied via a poisoned AI library"]) assert.ok(!usedAI(s), s);
+});
+test("long text is cut at the end of a sentence", () => {
+  const s = "The U.S. company said on 5 Dec. 2026 that attackers had broken into its systems and copied the data of customers. " + "It is still looking into how they got in and what else they reached. ".repeat(8);
+  const out = shorten(s, 200); assert.ok(out.length <= 200 && out.endsWith("reached."), out);
+});
+test("adds, corrects, withdraws and brings back", async () => {
+  const env = testEnv(), a = record({ victim: { name: "First Co" } }), { feed } = await save(env, [a, record({ victim: { name: "Second Co" } })]);
+  assert.deepEqual((await month(env)).map((i) => i.org).sort(), ["First Co", "Second Co"]);
+  feed.records.push({ ...a, summary: "First Co now says attackers copied more than it first thought." }); await run(env, feed);
+  assert.match((await month(env)).find((i) => i.org === "First Co").summary, /more than it first thought/);
+  feed.records.push({ ...a, state: "withdrawn" }); await run(env, feed);
+  assert.deepEqual((await month(env)).map((i) => i.org), ["Second Co"]);
+  feed.records.push(a); await run(env, feed); assert.equal((await month(env)).length, 2);
+  feed.records.push({ ...a, classification: { ...a.classification, confidence: "claimed" } }); await run(env, feed); assert.equal((await month(env)).length, 1);
+});
+test("reading the same change twice does nothing", async () => {
+  const env = testEnv(), a = record(), { feed } = await save(env, [a]); feed.records.push(a);
+  assert.deepEqual((await run(env, feed)).tally, { same: 1 }); assert.equal((await rows(env))[0].rev, 0);
+});
+test("a person's take-down stays, whatever the feed sends later", async () => {
+  const env = testEnv(), a = record(), { feed } = await save(env, [a]);
+  await env.DB.prepare("UPDATE incidents SET gone = 'person'").run();
+  feed.records.push({ ...a, summary: "Attackers got in, with new wording here." }); await run(env, feed);
+  assert.equal((await rows(env, "gone = ''")).length, 0);
+});
+test("an attack already added by hand isn't listed twice", async () => {
+  const env = testEnv(); await firstEntries(env); const before = (await rows(env)).length;
+  const { tally } = await save(env, [record({ victim: { name: "DoorDash, Inc.", countries: ["US"] }, dates: { disclosed: "2026-12-04" } })]);
+  assert.deepEqual(tally, { joined: 1 });
+  const all = await rows(env), [mine] = all.filter((r) => r.org === "DoorDash"); assert.equal(all.length, before);
+  assert.equal(mine.origin, "person"); assert.ok(mine.record); assert.ok(JSON.parse(mine.sources).some((s) => s.url === "https://news.example.com/story"));
+});
+test("a broken feed changes nothing and is tried again from the same place", async () => {
+  const env = testEnv(), { feed } = await save(env, [record({ victim: { name: "Kept Co" } })]);
+  feed.records.push(record({ victim: { name: "Later Co" } }));
+  const wrong = { "503": () => new Response("", { status: 503 }), html: () => new Response("<html>"), shape: () => Response.json({ license: "CC-BY-4.0", results: [] }), licence: () => Response.json({ license: "All rights reserved", items: [], more: false }),
+    huge: () => new Response("x".repeat(3_100_000)), moved: () => new Response(null, { status: 302, headers: { location: "https://elsewhere.example.com/" } }), "no answer": () => { throw new Error("timed out"); } };
+  for (const [name, broken] of Object.entries(wrong)) { feed.broken = broken; const r = await run(env, feed); assert.ok(r.error, name); assert.deepEqual((await month(env)).map((i) => i.org), ["Kept Co"], name); }
+  assert.equal((await env.DB.prepare("SELECT fails FROM feeds").first()).fails, Object.keys(wrong).length);
+  feed.broken = null; assert.deepEqual((await run(env, feed)).tally, { added: 1 }); assert.equal((await env.DB.prepare("SELECT fails FROM feeds").first()).fails, 0);
+});
+test("a page that takes down many entries at once is not believed", async () => {
+  const env = testEnv(), list = Array.from({ length: 15 }, (_, n) => record({ victim: { name: `Company ${n}` } })), { feed } = await save(env, list);
+  feed.records.push(...list.map((r) => ({ ...r, state: "withdrawn" })));
+  assert.match((await run(env, feed)).error, /withdrew 15/); assert.equal((await month(env)).length, 15);
+});
+test("one run stays inside its number of requests and the next goes on from there", async () => {
+  const env = testEnv(), { feed, more } = await save(env, Array.from({ length: 70 }, (_, n) => record({ victim: { name: `Firm ${n} Ltd` } })));
+  assert.ok(more && feed.asked.length <= 45, String(feed.asked.length));
+  while ((await run(env, feed)).more); assert.equal((await rows(env)).length, 70);
+});
