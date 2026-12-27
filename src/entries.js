@@ -5,7 +5,7 @@ import FIRST from "../data/incidents.json" with { type: "json" };
 export const toIncident = (r) => ({
   id: r.id, org: r.org, country: r.country, date: r.date, started: r.started, startedKind: r.started_kind, status: r.status,
   ai: r.ai, group: r.grp, groupStatus: r.grp_status, summary: r.summary, sources: JSON.parse(r.sources), logo: r.logo,
-  ...(r.record ? { record: r.record } : {}), ...(r.origin === "feed" ? { auto: true } : {}), rev: r.rev, changed: r.changed,
+  ...(r.record ? { record: r.record } : {}), ...(r.origin === "feed" ? { auto: true } : r.origin === "news" ? { headline: true } : {}), rev: r.rev, changed: r.changed,
 });
 export const monthOf = (date) => date.slice(0, 7);
 export const markDirty = (env, ...dates) => [...new Set(dates.map(monthOf))].map((m) => env.DB.prepare("INSERT OR IGNORE INTO dirty (month) VALUES (?)").bind(m));
@@ -22,6 +22,21 @@ export const near = (a, b) => Math.abs(Date.parse(a) - Date.parse(b)) <= 45 * 86
 export async function sameAttack(env, org, country, date) {
   const { results } = await env.DB.prepare("SELECT * FROM incidents WHERE org_key = ?1 AND (country = ?2 OR country = 'ZZ' OR ?2 = 'ZZ')").bind(normalOrg(org), country).all();
   return results.filter((r) => near(r.date, date));
+}
+
+/** "Casio" and "Casio Computer", "KFC Japan" and "KFC Holdings Japan": one name's words all stand in the other, in order. */
+export function alike(a, b) {
+  const words = (s) => s.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f'’.]/g, "").replace(/&/g, " and ").split(/[^\p{L}\p{N}]+/u).filter((w) => w && !/^(the|inc|ltd|limited|plc|llc|corp|corporation|group|ag|sa|gmbh|co|company)$/.test(w));
+  let [x, y] = [words(a), words(b)]; if (x.length > y.length) [x, y] = [y, x];
+  if (!x.length || x[0] !== y[0] || x.join("").length < 4 || /^(city|university|port|bank|ministry|department|state|county|house|board)$/.test(x.join(""))) return false;
+  let n = 0; for (const w of y) if (w === x[n]) n++;
+  return n === x.length;
+}
+/** The same attack under a slightly different name: only between a headline and another source, and only within 14 days. */
+export async function nearlySame(env, org, country, date, where = "") {
+  const first = Date.parse(date) - 14 * 864e5, last = Date.parse(date) + 14 * 864e5, d = (n) => new Date(n).toISOString().slice(0, 10);
+  const { results } = await env.DB.prepare(`SELECT * FROM incidents WHERE date BETWEEN ? AND ? ${where}`).bind(d(first), d(last)).all();
+  return results.filter((r) => (r.country === country || r.country === "ZZ" || country === "ZZ") && alike(r.org, org));
 }
 
 /** Puts the hand-checked first entries in, once, on an empty site. */

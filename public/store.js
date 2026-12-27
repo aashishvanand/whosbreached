@@ -22,7 +22,7 @@ export const store = {
   calendar: ({ country, cause }) => { const u = new URL(country ? `/${country.toLowerCase()}.ics` : "/calendar.ics", location.origin); if (cause) u.searchParams.set("cause", cause); return u.href; },
   async start({ index, queue, reviewer, problem }) {
     this.reload = async () => { months.clear(); await index(await call("/api/calendar", key ? { cache: "no-cache" } : {})); };
-    this.loadQueue = async () => { const r = await call("/api/review", { key: true }); queue(r.suggestions, r.feed); reviewer(true); };
+    this.loadQueue = async () => { const r = await call("/api/review", { key: true }); queue(r.suggestions, r.feed, r.outlets); reviewer(true); };
     if (key) await this.loadQueue().catch(() => { key = ""; reviewer(false); });
     try { await this.reload(); } catch (e) { problem(e.message); }
   },
@@ -40,5 +40,10 @@ export const store = {
   suggest: (value, extra) => post("/api/suggestions", { ...value, ...extra }),
   async publish(id, incident) { const r = await post(`/api/review/${id}/publish`, incident, true); await this.reload(); await this.loadQueue(); return r; },
   async reject(id) { await post(`/api/review/${id}/reject`, {}, true); await this.loadQueue(); },
+  outlets: {
+    async add(value) { await post("/api/outlets/new/add", value, true); await store.loadQueue(); },
+    async turn(id, active) { await post(`/api/outlets/${id}/switch`, { active }, true); await store.loadQueue(); },
+    async remove(id) { await post(`/api/outlets/${id}/remove`, {}, true); await store.loadQueue(); },
+  },
   async takeDown(id) { await post(`/api/incidents/${id}/take-down`, {}, true); await this.reload(); },
 };

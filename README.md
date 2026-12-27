@@ -8,7 +8,7 @@ A public calendar of cyber attacks on companies and public bodies: the logo, the
 
 - **Calendar** by month, with filters for country, cause and hacking group.
 - **A page for each country**, such as `/sg` for Singapore, written by the server so that search engines and link previews can read it.
-- **Updates itself** every 15 minutes from an open feed. Nobody has to press anything.
+- **Updates itself** every 15 minutes from an open feed, and from the headlines of trusted news outlets. Nobody has to press anything.
 - **A calendar link** to subscribe to, for everything (`/calendar.ics`), one country (`/sg.ics`) or one cause (`?cause=ai`). Never more than three entries a day, no alerts, and nothing that marks people as busy.
 - **Suggestions** from anyone, behind Cloudflare Turnstile. They show only after a reviewer has read the article.
 - **For AI agents and programs:** `/llms.txt`, a read-only JSON API (`/api/v1/attacks`, described in `/openapi.json`), Markdown pages (`/sg.md`) and an MCP server at `/mcp`.
@@ -22,6 +22,7 @@ One Cloudflare Worker with static files. No framework, no build step, and nothin
 | Pages and the checks the browser shares with the server | `public/` |
 | Routes, suggestions, review, the schedule | `src/index.js` |
 | Reading the feed | `src/feed.js`, `src/ai.js` |
+| Trusted news outlets, and reading their headlines | `src/news.js`, `src/headline.js`, `data/outlets.json` |
 | Database tables, made by the Worker itself on its first run | `src/schema.js` |
 | Entries, and publishing them to KV | `src/entries.js` |
 | Logos | `src/logo.js` |
@@ -46,14 +47,16 @@ Review is at `/#review`, with that key. For Turnstile, add Cloudflare's publishe
 
 ## Put it online
 
-1. In Cloudflare, open Workers & Pages, choose Create, and import this repository. The first deploy makes the KV store and the database, connects the domains named in `wrangler.jsonc` and starts the schedule. To use your own domain, change `routes` and `public/site.js`.
-2. Add three secrets to the Worker: `REVIEWER_KEY` (24 random characters or more), `TURNSTILE_SITEKEY` and `TURNSTILE_SECRET`.
+1. In Cloudflare, open Workers & Pages, choose Create, and import this repository. If the build stops because it may not create the database, open My Profile, API Tokens, and add **Account, D1, Edit** to the Workers Builds token. Then delete the empty KV store `whosbreached-data` that the stopped build left behind, and retry. The first deploy makes the KV store and the database, connects the domains named in `wrangler.jsonc` and starts the schedule. To use your own domain, change `routes` and `public/site.js`.
+2. Add three secrets to the Worker, each as the type Secret (a deploy wipes plain Text ones): `REVIEWER_KEY` (24 random characters or more), `TURNSTILE_SITEKEY` and `TURNSTILE_SECRET`.
 3. Wait for the first update, up to 15 minutes. The first fill takes several hours, because each run asks the feed for a few entries at a time.
 
 ## Rules it follows
 
 - **Date.** An entry sits on the day the attack was first reported, and also gives the day of the attack when that is known.
 - **What publishes itself.** Only attacks that the organisation, an authority or credible news has reported, with a link that isn't a leak site. An attack that only the attacker talks about never does. Neither do accidents, insiders, or victims without a name.
+- **Trusted news outlets.** The list is on the review page, where a reviewer adds, pauses or removes one. `data/outlets.json` only fills it the first time. The site uses an outlet's headline, day and link, never its article text. An outlet without a feed we may use is read from [GDELT](https://www.gdeltproject.org)'s public index, which doesn't hold every outlet.
+- **What a headline may do.** Plain rules read it, not an AI model. It publishes an entry when it says that a named organisation confirmed or disclosed an attack, or when two outlets name the same one. A less clear headline waits for a reviewer. If the attack is listed already, the headline only adds its link. When the feed's fuller record arrives, it takes the entry over. At most 12 new entries a run come from headlines.
 - **Certainty.** Confirmed, reported but not confirmed, claimed by the attacker only, or disputed.
 - **Cause.** AI shows as "reported" when a source says it was used or suspected in the attack, and as "used" only after a reviewer has seen that the organisation or an authority confirmed it. A group is "claimed by" until an authority or security firm names it.
 - **Corrections.** A change or withdrawal in the feed carries through to the site, the API and the calendar link. What a reviewer wrote or took down always wins over the feed.
@@ -67,6 +70,8 @@ Review is at `/#review`, with that key. For Turnstile, add Cloudflare's publishe
 ## Data and credits
 
 Most entries come from [Incident Details](https://www.incidentdetails.com) by CE Cyber Experts, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The text is shortened, and every entry links to its record. If you run a copy of this site, keep that credit.
+
+Some headlines are found through [the GDELT Project](https://www.gdeltproject.org), which asks for this credit. Check an outlet's terms before you add its feed: the BBC, for one, asks for permission first.
 
 Seven logo shapes come from [Simple Icons](https://simpleicons.org) (CC0, licence in `data/simple-icons-LICENSE.md`). Company names and logos belong to their owners.
 

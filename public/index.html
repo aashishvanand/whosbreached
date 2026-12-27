@@ -104,6 +104,21 @@
       <p id="r-signin-note" role="status"></p>
     </form>
     <div id="queue"></div>
+    <section id="outlets" hidden>
+      <h2>Trusted news outlets</h2>
+      <p>When one of these says plainly that an organisation confirmed an attack, it goes on the calendar by itself. Less clear headlines wait above.</p>
+      <ul id="o-list"></ul>
+      <form id="o-form">
+        <h3>Add an outlet</h3>
+        <div class="two">
+          <label for="o-name">Name<input id="o-name" maxlength="60" required></label>
+          <label for="o-hosts">Web address<input id="o-hosts" maxlength="200" placeholder="bbc.com" autocapitalize="none" spellcheck="false" required></label>
+        </div>
+        <label for="o-feed">News feed (RSS), if it has one<input id="o-feed" type="url" maxlength="400" placeholder="https://" autocapitalize="none" spellcheck="false"></label>
+        <button class="go">Add outlet</button>
+        <p id="o-note" role="status"></p>
+      </form>
+    </section>
   </div>
 </main>
 
@@ -111,7 +126,7 @@
   <p><b>How sure is it?</b> "Confirmed" means the organisation or an authority said so. "Not confirmed" means credible news has it and the organisation hasn't said so. A hacking group's name shows as "claimed" until an authority, the organisation or a security firm says it was them.</p>
   <p id="fresh-note"></p>
   <p>For AI agents and programs: <a href="/llms.txt">how to look this data up</a>.</p>
-  <p>Most entries come from <a href="https://www.incidentdetails.com" target="_blank" rel="noopener noreferrer">Incident Details</a> by CE Cyber Experts, used under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>. We shorten the text, and we leave out attacks that only the attacker talks about. Logos nobody sent in come from Wikimedia Commons, public domain files only.</p>
+  <p>Most entries come from <a href="https://www.incidentdetails.com" target="_blank" rel="noopener noreferrer">Incident Details</a> by CE Cyber Experts, used under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>. We shorten the text, and we leave out attacks that only the attacker talks about. New attacks also come from the headlines of trusted news outlets, some of them found through <a href="https://www.gdeltproject.org" target="_blank" rel="noopener noreferrer">the GDELT Project</a>. Logos nobody sent in come from Wikimedia Commons, public domain files only.</p>
   <p>Company names and logos belong to their owners and only show who was attacked.</p>
   <p id="foot-note"></p>
 </div></footer>

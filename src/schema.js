@@ -17,6 +17,8 @@ export const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS orgs (org_key TEXT NOT NULL, country TEXT NOT NULL, org TEXT NOT NULL, logo TEXT NOT NULL DEFAULT '', tried TEXT NOT NULL DEFAULT '', PRIMARY KEY (org_key, country))`,
   `CREATE TABLE IF NOT EXISTS suggestions (id TEXT PRIMARY KEY, body TEXT NOT NULL UNIQUE, at TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS senders (who TEXT PRIMARY KEY, day TEXT NOT NULL, n INTEGER NOT NULL)`,
+  // The trusted news outlets. One with no feed address is read from GDELT's public index of headlines.
+  `CREATE TABLE IF NOT EXISTS outlets (id TEXT PRIMARY KEY, name TEXT NOT NULL, hosts TEXT NOT NULL, feed TEXT NOT NULL DEFAULT '', active INTEGER NOT NULL DEFAULT 1, cursor TEXT NOT NULL DEFAULT '', etag TEXT NOT NULL DEFAULT '', ok_at TEXT NOT NULL DEFAULT '', seen TEXT NOT NULL DEFAULT '', error TEXT NOT NULL DEFAULT '')`,
   `CREATE TABLE IF NOT EXISTS dirty (month TEXT PRIMARY KEY)`, // months whose published copy is out of date
   `CREATE TABLE IF NOT EXISTS feeds (name TEXT PRIMARY KEY, cursor TEXT NOT NULL DEFAULT '', ok_at TEXT NOT NULL DEFAULT '', error TEXT NOT NULL DEFAULT '', fails INTEGER NOT NULL DEFAULT 0)`,
 ];

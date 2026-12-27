@@ -1,7 +1,7 @@
 // Reads Incident Details (incidentdetails.com, CC BY 4.0) and keeps the calendar in step with it, with nobody involved.
 import { checkIncident, normalOrg, publicUrl, text, day, latestDay, COUNTRIES } from "../public/validate.js";
 import { usedAI } from "./ai.js";
-import { add, markDirty, sameAttack } from "./entries.js";
+import { add, markDirty, nearlySame, sameAttack } from "./entries.js";
 
 const NAME = "incident-details", PAGE = 20;
 const CC_BY = /^CC[- ]BY[- ]4\.0\b/i;
@@ -74,6 +74,15 @@ const FIELDS = ["org", "country", "date", "started", "started_kind", "status", "
 async function save(env, record, v, now) {
   const mine = await env.DB.prepare("SELECT * FROM incidents WHERE record = ?").bind(record).first();
   if (!mine) {
+    // An entry made from a headline: the feed's record knows more, so it takes that entry over and keeps its link and day.
+    const news = [...await sameAttack(env, v.org, v.country, v.date), ...await nearlySame(env, v.org, v.country, v.date, "AND origin = 'news'")].find((r) => r.origin === "news" && !r.record);
+    if (news) {
+      const sources = [...v.sources]; for (const s of JSON.parse(news.sources)) if (sources.length < 5 && !sources.some((x) => x.url === s.url)) sources.push(s);
+      const date = news.date < v.date ? news.date : v.date, started = v.started && v.started <= date ? v.started : "";
+      const row = [v.org, v.country, date, started, started ? v.startedKind : "", v.status, v.ai === "none" ? news.ai : v.ai, v.group, v.groupStatus, v.summary, JSON.stringify(sources)];
+      await env.DB.batch([env.DB.prepare(`UPDATE incidents SET ${FIELDS.map((f) => f + " = ?").join(", ")}, org_key = ?, origin = 'feed', record = ?, rev = rev + 1, changed = ? WHERE id = ?`).bind(...row, normalOrg(v.org), record, new Date(now).toISOString(), news.id), ...markDirty(env, news.date, date)]);
+      return "took over a headline";
+    }
     // Someone may have added the same attack by hand: keep their words, add the feed's links, don't list it twice.
     const twin = (await sameAttack(env, v.org, v.country, v.date)).find((r) => r.origin === "person" && !r.record);
     if (!twin) { await env.DB.batch(add(env, record.toLowerCase(), v, { origin: "feed", record, now })); return "added"; }

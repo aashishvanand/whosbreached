@@ -156,6 +156,7 @@ function item(i) {
       return href && el("a", { href, target: "_blank", rel: "noopener noreferrer nofollow ugc" }, `Read at ${s.name || new URL(href).hostname}`);
     })),
     /^INC-\d{4}-\d+$/.test(i.record || "") && el("p", { class: "credit" }, i.auto ? "Shortened from " : "Also in ", el("a", { href: "https://www.incidentdetails.com/en/incident/" + i.record.toLowerCase(), target: "_blank", rel: "noopener noreferrer" }, `Incident Details ${i.record}`)));
+  if (i.headline) node.append(el("p", { class: "credit" }, "Added automatically from a news headline."));
   if (reviewer) node.append(twoStep("Take down", `Take ${i.org} down?`, () => store.takeDown(i.id), "takedown quiet"));
   return node;
 }
@@ -235,16 +236,27 @@ const clearDraft = () => { try { sessionStorage.removeItem(DRAFT); } catch {} };
 const jobs = new Map(); // id -> element, so typing in one job survives another arriving
 const ago = (iso) => { const h = (Date.now() - Date.parse(iso)) / 36e5; return h < 1 ? "in the last hour" : h < 48 ? `${plural(Math.round(h), "hour")} ago` : `${Math.round(h / 24)} days ago`; };
 const feedNote = () => !feed ? "" : feed.error ? `Automatic updates stopped: ${feed.error} The last good one was ${feed.checked ? ago(feed.checked) : "never"}. ` : `Automatic updates are working, last checked ${ago(feed.checked)}. `;
-let feed = null;
+let feed = null, outlets = [];
 function drawQueue() {
   $("pending").textContent = queue.length || "";
   $("nav-review").hidden = !reviewer; // reviewers sign in at #review, which the public pages don't point to
   $("signin").hidden = reviewer || !store.needsKey;
   $("queue").hidden = !reviewer;
+  $("outlets").hidden = !reviewer || !store.outlets;
   $("r-lead").textContent = !reviewer ? (store.needsKey ? "Only reviewers can open the queue." : "Only this page's owner can review.")
     : feedNote() + (queue.length ? `${plural(queue.length, "suggestion")} waiting. Nothing here is public.` : "No suggestion is waiting.");
   for (const [id, node] of jobs) if (!queue.some((s) => s.id === id)) { node.remove(); jobs.delete(id); }
   for (const s of queue) if (!jobs.has(s.id)) { const node = job(s); jobs.set(s.id, node); $("queue").append(node); }
+}
+/** The trusted news outlets, with a form to add one. */
+function drawOutlets() {
+  $("o-list").replaceChildren(...outlets.map((o) => {
+    const note = el("p", { role: "status" }), button = el("button", { type: "button" }, o.active ? "Pause" : "Resume");
+    button.addEventListener("click", async () => { button.disabled = true; try { await store.outlets.turn(o.id, !o.active); } catch (e) { button.disabled = false; note.textContent = e.message; } });
+    const state = !o.active ? "Paused." : o.error ? `Not working. ${o.error}` : !o.checked ? "Not checked yet." : o.seen ? `Working, newest headline ${ago(o.seen)}.` : "No headline from this outlet so far.";
+    return el("li", {}, el("div", {}, el("b", {}, o.name), el("p", { class: o.active && o.error ? "warn" : "" }, `${state} ${o.feed ? "Read from its own feed." : "Read from GDELT's index of headlines."}`), note),
+      el("div", { class: "acts" }, button, twoStep("Remove", `Remove ${o.name}?`, () => store.outlets.remove(o.id))));
+  }));
 }
 function job(s) {
   const p = `r-${s.id}-`, news = publicUrl(s.news), logoUrl = publicUrl(s.logoUrl);
@@ -260,7 +272,7 @@ function job(s) {
     el("div", { class: "fresh" }, logo({ org: s.org, ai: s.ai ? "claimed" : "none" }), el("h2", {}, s.org)),
     el("div", { class: "facts" },
       el("p", {}, "Article: ", news ? el("a", { href: news, target: "_blank", rel: "noopener noreferrer nofollow" }, news) : "not a safe address"),
-      el("p", {}, `Logo: ${logoUrl || "not a safe address"}`),
+      s.from ? el("p", {}, `${s.from}'s headline: "${s.headline}"`) : el("p", {}, `Logo: ${logoUrl || "not a safe address"}`),
       same.length > 0 && el("p", { class: "warn" }, `Possible repeat: ${same.map((i) => `${i.org}, ${dayName(i.date, true)}${i.gone ? " (taken down)" : ""}`).join("; ")}.`)),
     el("div", { class: "two" },
       field("org", "Company or public body", input("org", s.org, { maxlength: 100 })), field("country", "Country", cs),
@@ -272,7 +284,7 @@ function job(s) {
       field("group", "Hacking group", input("group", s.group, { maxlength: 60 })),
       field("groupStatus", "How the group is known", select("groupStatus", s.group ? "claimed" : "none", [["none", "No group named"], ["claimed", "The group claims it"], ["confirmed", "Named by the organisation, police or a security firm"]]))),
     field("summary", "Summary", summary),
-    field("name", "Name of the news site", input("name", news ? new URL(news).hostname.replace(/^www\./, "") : "", { maxlength: 60 })),
+    field("name", "Name of the news site", input("name", s.from || (news ? new URL(news).hostname.replace(/^www\./, "") : ""), { maxlength: 60 })),
     el("label", { class: "tick", for: p + "read" }, read, el("span", {}, "I read the article and it supports this entry")),
     note,
     el("div", { class: "acts" }, publish, twoStep("Reject", "Reject for good?", () => store.reject(s.id))));
@@ -324,6 +336,11 @@ $("next").addEventListener("click", () => go(shift(month, 1)));
 $("whole").addEventListener("click", () => pickDay(null));
 $("suggest").addEventListener("submit", send);
 $("suggest").addEventListener("input", () => { saveDraft(); globalThis.claude?.hot?.snapshot?.(() => ({ draft: snapshot() })); });
+$("o-form").addEventListener("submit", async (e) => {
+  e.preventDefault(); const note = $("o-note"), v = { name: $("o-name").value, hosts: $("o-hosts").value, feed: $("o-feed").value };
+  note.textContent = ""; showErrors("o-", {});
+  try { await store.outlets.add(v); $("o-form").reset(); note.textContent = `${v.name} is on the list. Its headlines come in with the next update.`; } catch (x) { showErrors("o-", x.errors); note.textContent = x.message; }
+});
 $("signin").addEventListener("submit", async (e) => {
   e.preventDefault(); $("r-signin-note").textContent = "";
   try { await store.signIn($("r-key").value); $("r-key").value = ""; } catch (x) { $("r-signin-note").textContent = x.message; }
@@ -350,7 +367,7 @@ store.start({
     if (at) return go(at[1], location.hash.slice(1));
     return go(i.months[month] ? month : Object.keys(i.months).sort().pop() || month);
   },
-  queue(list, state) { queue = list; feed = state || null; drawQueue(); },
+  queue(list, state, papers) { queue = list; feed = state || null; outlets = papers || []; drawQueue(); drawOutlets(); },
   reviewer(yes) { reviewer = yes; drawQueue(); draw(); },
   problem,
 });

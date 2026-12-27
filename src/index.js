@@ -7,6 +7,7 @@ import { ABOUT, countries, entries, iso, readFilters, search } from "./read.js";
 import { TEXT, isCountry, llms, lost, markdown, openapi, page, robots, sitemap } from "./pages.js";
 import { mcp } from "./mcp.js";
 import { readFeed } from "./feed.js";
+import { checkOutlet, readNews } from "./news.js";
 import { setUp } from "./schema.js";
 
 // Sources ask programs to say who they are and where to complain.
@@ -62,7 +63,7 @@ async function suggest(request, env) {
   if (errors) return no(422, "Check the marked fields.", errors);
   if (!await underLimit(request, env, "suggest", PER_DAY)) return no(429, "That's the most suggestions for one day. Come back tomorrow.");
   if (!await human(request, env, body.turnstile)) return no(403, "The check for real visitors didn't pass. Wait for the box above the button to say you're through, then send it again.");
-  const { n } = await env.DB.prepare("SELECT count(*) AS n FROM suggestions").first();
+  const { n } = await env.DB.prepare("SELECT count(*) AS n FROM suggestions WHERE id NOT LIKE 'n-%'").first();
   if (n >= QUEUE_LIMIT) return no(503, "The review queue is full right now. Try again in a few days.");
   await env.DB.prepare("INSERT OR IGNORE INTO suggestions (id, body, at) VALUES (?, ?, ?)")
     .bind(crypto.randomUUID(), JSON.stringify(value), new Date().toISOString()).run();
@@ -92,14 +93,35 @@ async function takeDown(env, id) {
 }
 
 async function review(env) {
-  const [{ results }, feed] = await Promise.all([
-    env.DB.prepare("SELECT id, body, at FROM suggestions ORDER BY at LIMIT 200").all(),
+  const [{ results }, { results: outlets }, feed] = await Promise.all([
+    env.DB.prepare("SELECT id, body, at FROM suggestions WHERE json_extract(body, '$.no') IS NULL ORDER BY at LIMIT 200").all(),
+    env.DB.prepare("SELECT id, name, hosts, feed, active, ok_at AS checked, seen, error FROM outlets ORDER BY active DESC, name").all(),
     env.DB.prepare("SELECT ok_at, error, fails FROM feeds WHERE name = 'incident-details'").first()]);
   const suggestions = await Promise.all(results.map(async (r) => {
     const s = JSON.parse(r.body);
     return { ...s, id: r.id, at: r.at, same: (await sameAttack(env, s.org, s.country, s.date)).map((x) => ({ org: x.org, date: x.date, gone: x.gone })) };
   }));
-  return json({ suggestions, feed: feed && { checked: feed.ok_at, error: feed.error, fails: feed.fails } });
+  return json({ suggestions, outlets, feed: feed && { checked: feed.ok_at, error: feed.error, fails: feed.fails } });
+}
+
+/** Turns a suggestion down. A headline is remembered for a while, so the next outlet's story doesn't bring it back. */
+async function reject(env, id) {
+  await (id.startsWith("n-") ? env.DB.prepare("UPDATE suggestions SET body = json_set(body, '$.no', 1) WHERE id = ?") : env.DB.prepare("DELETE FROM suggestions WHERE id = ?")).bind(id).run();
+  return json({ ok: true });
+}
+
+/** The list of trusted outlets: add one, change one, switch it on or off, or remove it. */
+async function outlet(request, env, id, what) {
+  if (what === "remove") { await env.DB.prepare("DELETE FROM outlets WHERE id = ?").bind(id).run(); return json({ ok: true }); }
+  const body = await readJson(request); if (!body) return no(400, "The outlet didn't arrive in one piece. Try again.");
+  if (what === "switch") { await env.DB.prepare("UPDATE outlets SET active = ?, error = '' WHERE id = ?").bind(body.active === true ? 1 : 0, id).run(); return json({ ok: true }); }
+  const { value, errors } = checkOutlet(body);
+  if (errors) return no(422, "Check the marked fields.", errors);
+  const { n } = await env.DB.prepare("SELECT count(*) AS n FROM outlets").first();
+  if (n >= 40) return no(409, "That's 40 outlets, the most the site reads. Remove one first.");
+  if (await env.DB.prepare("SELECT 1 FROM outlets WHERE lower(name) = lower(?) OR (feed != '' AND feed = ?)").bind(value.name, value.feed).first()) return no(409, "That outlet is on the list already.");
+  await env.DB.prepare("INSERT INTO outlets (id, name, hosts, feed) VALUES (?, ?, ?, ?)").bind(crypto.randomUUID(), value.name, value.hosts, value.feed).run();
+  return json({ ok: true }, 201);
 }
 
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -183,14 +205,15 @@ async function answer(request, env, ctx) {
   if (pathname === "/mcp") return await tooMany(request, env) ? no(429, "Too many requests. Wait a minute.") : mcp(request, env);
   if (method === "POST" && pathname === "/api/suggestions") return suggest(request, env);
 
-  const act = /^\/api\/(review|incidents)\/([\w-]{1,64})\/(publish|reject|take-down)$/.exec(pathname);
+  const act = /^\/api\/(review|incidents|outlets)\/([\w-]{1,64})\/(publish|reject|take-down|add|switch|remove)$/.exec(pathname);
   if (pathname === "/api/review" || act) {
     if (!await isReviewer(request, env)) return await underLimit(request, env, "key", 30) ? no(401, "That key isn't right.") : no(429, "Too many tries today.");
     if (method === "GET" && !act) return review(env);
     if (method === "POST" && act) {
       const [, kind, id, what] = act;
       if (kind === "review" && what === "publish") return publish(request, env, id);
-      if (kind === "review" && what === "reject") { await env.DB.prepare("DELETE FROM suggestions WHERE id = ?").bind(id).run(); return json({ ok: true }); }
+      if (kind === "review" && what === "reject") return reject(env, id);
+      if (kind === "outlets" && ["add", "switch", "remove"].includes(what)) return outlet(request, env, id, what);
       if (kind === "incidents" && what === "take-down") return takeDown(env, id);
     }
   }
@@ -213,6 +236,7 @@ export default {
     await setUp(e);
     await step("first entries", () => firstEntries(e));
     await step("feed", () => readFeed(e));
+    await step("news", () => readNews(e)); // after the feed, which knows more about each attack
     await step("publish", () => publishMonths(e)); // before the logos, so a slow picture never holds back news
     await step("logos", () => findLogos(e));
     await step("publish logos", () => publishMonths(e));
