@@ -1,5 +1,5 @@
 [
-  {"name": "BleepingComputer", "hosts": "bleepingcomputer.com", "feed": "https://www.bleepingcomputer.com/feed/"},
+  {"name": "BleepingComputer", "hosts": "bleepingcomputer.com", "feed": "https://www.bleepingcomputer.com/feed/", "paused": true},
   {"name": "The Record", "hosts": "therecord.media", "feed": "https://therecord.media/feed"},
   {"name": "SecurityWeek", "hosts": "securityweek.com", "feed": "https://www.securityweek.com/feed/"},
   {"name": "TechCrunch", "hosts": "techcrunch.com", "feed": "https://techcrunch.com/category/security/feed/"},

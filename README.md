@@ -71,7 +71,7 @@ Review is at `/#review`, with that key. For Turnstile, add Cloudflare's publishe
 
 Most entries come from [Incident Details](https://www.incidentdetails.com) by CE Cyber Experts, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The text is shortened, and every entry links to its record. If you run a copy of this site, keep that credit.
 
-Some headlines are found through [the GDELT Project](https://www.gdeltproject.org), which asks for this credit. Check an outlet's terms before you add its feed: the BBC, for one, asks for permission first.
+Some headlines are found through [the GDELT Project](https://www.gdeltproject.org), which asks for this credit. Check an outlet's terms before you add its feed: the BBC, for one, asks for permission first. TechCrunch allows its feed with credit and a link. The Record, SecurityWeek and Security Affairs offer theirs openly and publish no terms for it that we could find. BleepingComputer starts paused, because its terms haven't been read yet.
 
 Seven logo shapes come from [Simple Icons](https://simpleicons.org) (CC0, licence in `data/simple-icons-LICENSE.md`). Company names and logos belong to their owners.
 

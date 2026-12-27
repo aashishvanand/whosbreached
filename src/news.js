@@ -24,7 +24,7 @@ export function checkOutlet(i) {
 }
 export async function firstOutlets(env) {
   if (await env.DB.prepare("SELECT 1 FROM feeds WHERE name = 'outlets'").first()) return; // once, so one that was removed stays away
-  await env.DB.batch([...await Promise.all(OUTLETS.map(async (o) => env.DB.prepare("INSERT OR IGNORE INTO outlets (id, name, hosts, feed) VALUES (?, ?, ?, ?)").bind(await hash(o.name), o.name, o.hosts, o.feed))), env.DB.prepare("INSERT INTO feeds (name) VALUES ('outlets')")]);
+  await env.DB.batch([...await Promise.all(OUTLETS.map(async (o) => env.DB.prepare("INSERT OR IGNORE INTO outlets (id, name, hosts, feed, active) VALUES (?, ?, ?, ?, ?)").bind(await hash(o.name), o.name, o.hosts, o.feed, o.paused ? 0 : 1))), env.DB.prepare("INSERT INTO feeds (name) VALUES ('outlets')")]);
 }
 
 // ---- Reading ----

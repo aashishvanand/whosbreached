@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { deflateRawSync } from "node:zlib";
 import { readHeadline } from "../src/headline.js";
-import { checkOutlet, readFeedXml, readNews } from "../src/news.js";
+import { checkOutlet, firstOutlets, readFeedXml, readNews } from "../src/news.js";
 import { testEnv, record } from "./help/env.js";
 import { save } from "./help/feed.js";
 
@@ -32,7 +32,10 @@ function web(feeds, files = {}) {
 const BC = "https://www.bleepingcomputer.com/feed/", TR = "https://therecord.media/feed";
 const rows = async (env) => (await env.DB.prepare("SELECT * FROM incidents ORDER BY org").all()).results;
 const queue = async (env) => (await env.DB.prepare("SELECT body FROM suggestions").all()).results.map((r) => JSON.parse(r.body));
-const run = (env, w, now = NOW) => readNews(env, { fetcher: w.fetcher, now });
+const run = async (env, w, now = NOW) => { // the tests use BleepingComputer, which starts paused
+  await firstOutlets(env); await env.DB.prepare("UPDATE outlets SET active = 1").run();
+  return readNews(env, { fetcher: w.fetcher, now });
+};
 
 test("headlines: who was attacked, and whether it is plain enough to publish", () => {
   for (const [t, want] of Object.entries({
@@ -113,4 +116,9 @@ test("the outlet form", () => {
   assert.deepEqual(checkOutlet({ name: "BBC", hosts: "https://www.bbc.com/news, bbc.co.uk", feed: "" }).value, { name: "BBC", hosts: "bbc.com, bbc.co.uk", feed: "" });
   assert.deepEqual(Object.keys(checkOutlet({ name: "x", hosts: "localhost", feed: "http://a.com/f" }).errors), ["name", "hosts", "feed"]);
   for (const o of JSON.parse(fs.readFileSync(new URL("../data/outlets.json", import.meta.url)))) assert.ok(checkOutlet(o).value, o.name);
+});
+test("an outlet that starts paused isn't read, and a removed one stays away", async () => {
+  const env = testEnv(), w = web({}); await readNews(env, { fetcher: w.fetcher, now: NOW }); assert.ok(!w.asked.includes(BC) && w.asked.includes(TR));
+  await env.DB.prepare("DELETE FROM outlets WHERE name = 'The Record'").run(); await readNews(env, { fetcher: w.fetcher, now: NOW });
+  assert.equal(await env.DB.prepare("SELECT 1 FROM outlets WHERE name = 'The Record'").first(), null);
 });
