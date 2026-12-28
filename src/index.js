@@ -15,7 +15,7 @@ import { setUp } from "./schema.js";
 // Sources ask programs to say who they are and where to complain.
 const AGENT = `WhosBreached/1.0 (+https://${HOST}; ${REPO})`;
 const OTHER = /^(www\.whosbreached\.com|(www\.)?whosbreached\.app)$/; // our other addresses
-const BODY_LIMIT = 8192, PER_DAY = 10, QUEUE_LIMIT = 500;
+const BODY_LIMIT = 8192, PER_DAY = 10, PER_DAY_WIDE = 30, QUEUE_LIMIT = 500;
 const json = (data, status = 200, headers = {}) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "x-content-type-options": "nosniff", "cache-control": "no-store", ...headers } });
 const no = (status, message, errors) => json({ message, errors }, status);
 const hex = (buffer) => [...new Uint8Array(buffer)].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -30,21 +30,27 @@ async function readJson(request) {
   try { const v = JSON.parse(new TextDecoder().decode(all)); return v && typeof v === "object" ? v : null; } catch { return null; }
 }
 
-/** Who is asking. One home or server gets a whole /64 of IPv6 addresses, so all of those count as one sender. */
-export function sender(request) {
+/**
+ * Who is asking. One home or server gets a whole /64 of IPv6 addresses, so all of those count as one sender. `parts` = 3
+ * gives the /48 around it: the 65,536 such networks that anyone can get for free.
+ */
+export function sender(request, parts = 4) {
   const ip = request.headers.get("cf-connecting-ip") || "local";
   if (!ip.includes(":")) return ip;
   const [head, tail] = ip.toLowerCase().split("::"), a = head ? head.split(":") : [], b = tail ? tail.split(":") : [];
   const all = tail === undefined ? a : [...a, ...Array(Math.max(0, 8 - a.length - b.length)).fill("0"), ...b];
-  return all.slice(0, 4).map((x) => x.replace(/^0+(?=.)/, "")).join(":") + "::/64";
+  return all.slice(0, parts).map((x) => x.replace(/^0+(?=.)/, "")).join(":") + `::/${parts * 16}`;
 }
-/** Counts a sender per day by a salted hash, so no IP address is stored. Returns false when over the limit. */
-async function underLimit(request, env, kind, limit) {
+/** Counts a sender per day by a salted hash, so no IP address is stored. Returns false when over the limit, and then writes nothing. */
+async function underLimit(env, kind, from, limit) {
   const today = new Date().toISOString().slice(0, 10);
-  const who = hex(await sha(`${env.REVIEWER_KEY || ""}|${today}|${kind}|${sender(request)}`)).slice(0, 32);
-  await env.DB.prepare("DELETE FROM senders WHERE day < ?").bind(today).run();
-  const row = await env.DB.prepare("INSERT INTO senders (who, day, n) VALUES (?, ?, 1) ON CONFLICT (who) DO UPDATE SET n = n + 1 RETURNING n").bind(who, today).first();
-  return row.n <= limit;
+  const who = hex(await sha(`${env.REVIEWER_KEY || ""}|${today}|${kind}|${from}`)).slice(0, 32);
+  return !!await env.DB.prepare("INSERT INTO senders (who, day, n) VALUES (?1, ?2, 1) ON CONFLICT (who) DO UPDATE SET n = n + 1 WHERE n < ?3 RETURNING n").bind(who, today, limit).first();
+}
+/** The daily limit of one sender, and for IPv6 a wider one for the network around it. */
+async function mayReport(request, env, kind) {
+  const near = sender(request), wide = sender(request, 3);
+  return await underLimit(env, kind, near, PER_DAY) && (wide === near || await underLimit(env, kind, wide, PER_DAY_WIDE));
 }
 
 /** Cloudflare Turnstile. It is on once both of its keys are set; when it can't be asked, the suggestion waits. */
@@ -57,15 +63,16 @@ async function human(request, env, token) {
   } catch { return false; }
 }
 
-/** Takes what a reader sent. `kind` is a missing attack or a correction. Each has its own daily limit and its own queue, so a flood of one can't shut out the other. */
+/** Takes what a reader sent. `kind` is a missing attack or a correction. Each has its own daily limit and its own queue, so a flood of one can't shut out the other. The database is asked last, so what a script sends costs next to nothing. */
 async function receive(request, env, kind) {
+  if (env.REPORT_LIMIT && !(await env.REPORT_LIMIT.limit({ key: sender(request) })).success) return no(429, "That was a lot at once. Wait a minute, then send it again.");
   const fix = kind === "correct", body = await readJson(request);
   if (!body) return no(400, "The form didn't arrive in one piece. Try again.");
   if (body.website) return json({ ok: true });
   const { value, errors } = fix ? checkCorrection(body) : checkSuggestion(body);
   if (errors) return no(422, "Check the marked fields.", errors);
-  if (!await underLimit(request, env, kind, PER_DAY)) return no(429, "That's the most reports for one day. Come back tomorrow.");
   if (!await human(request, env, body.turnstile)) return no(403, "The check for real visitors didn't pass. Wait for the box above the button to say you're through, then send it again.");
+  if (!await mayReport(request, env, kind)) return no(429, "That's the most reports for one day. Come back tomorrow.");
   if (fix) {
     const entry = await env.DB.prepare("SELECT org, date FROM incidents WHERE id = ? AND gone = ''").bind(value.entry).first();
     if (!entry) return no(404, "That entry isn't on the calendar any more.");
@@ -191,6 +198,7 @@ export default {
   async scheduled(event, env) {
     const e = { ...env, AGENT }, step = async (name, work) => { try { const r = await work(); console.log(name, JSON.stringify(r ?? "ok")); } catch (x) { console.error(name, x.message); } };
     await setUp(e);
+    await step("yesterday's senders", async () => { await e.DB.prepare("DELETE FROM senders WHERE day < ?").bind(iso(Date.now())).run(); });
     await step("first entries", () => firstEntries(e));
     await step("feed", () => readFeed(e));
     await step("have i been pwned", () => readHibp(e));
