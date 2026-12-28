@@ -18,6 +18,8 @@ export async function recent(env, code) {
   return code ? list.filter((i) => i.country === code) : list;
 }
 const cause = (i) => [i.ai === "confirmed" ? "AI used" : i.ai === "claimed" ? "AI reported" : "", i.group && (i.groupStatus === "confirmed" ? i.group : `claimed by ${i.group}`)].filter(Boolean).join(", ") || "not known yet";
+/** "Confirmed. Cause: not known yet." How certain the attack is comes first, so it can't be read as part of the cause. */
+export const standing = (i) => `${SURE[i.status][0].toUpperCase()}${SURE[i.status].slice(1)}. Cause: ${cause(i)}.`;
 
 /** Fills the static page with real content. The browser then takes over and draws the calendar. */
 export async function page(request, env, code = "", month = "") {
@@ -34,7 +36,7 @@ export async function page(request, env, code = "", month = "") {
   const known = place ? { "@type": "BreadcrumbList", itemListElement: [{ "@type": "ListItem", position: 1, name: NAME, item: site + "/" }, { "@type": "ListItem", position: 2, name: `Cyber attacks in ${place}`, item: address }] }
     : [{ "@type": "WebSite", name: NAME, url: site + "/" }, { "@type": "Dataset", name: "Cyber attacks and data breaches, day by day", description: "Cyber attacks on companies and public bodies since 2013: who, which country, when it was reported, the cause, how certain it is, and links to the news.", url: site + "/", isAccessibleForFree: true, creator: { "@type": "Person", name: AUTHOR.split("/").pop(), url: AUTHOR }, distribution: { "@type": "DataDownload", encodingFormat: "application/json", contentUrl: site + "/api/v1/attacks" } }];
   const facts = JSON.stringify({ "@context": "https://schema.org", ...(place ? known : { "@graph": known }) }).replaceAll("<", "\\u003c"); // so no text can end the element
-  const item = (i) => `<article class="item"><h4>${html(i.org)}</h4><p class="where">${html(countryName(i.country))} · Reported ${longDay(i.date)}</p><p>Cause: ${html(cause(i))}. ${html(SURE[i.status])}.</p><p>${html(i.summary)}</p><div class="read">${i.sources.map((s) => `<a href="${html(s.url)}" rel="noopener noreferrer nofollow ugc">Read at ${html(s.name)}</a>`).join("")}</div></article>`;
+  const item = (i) => `<article class="item"><h4>${html(i.org)}</h4><p class="where">${html(countryName(i.country))} · Reported ${longDay(i.date)}</p><p>${html(standing(i))}</p><p>${html(i.summary)}</p><div class="read">${i.sources.map((s) => `<a href="${html(s.url)}" rel="noopener noreferrer nofollow ugc">Read at ${html(s.name)}</a>`).join("")}</div></article>`;
   const tag = (name, value, key = "property") => `<meta ${key}="${name}" content="${html(value)}">`;
   const set = (value, name = "content") => ({ element: (e) => { e.setAttribute(name, value); } });
   const asset = await env.ASSETS.fetch(new Request(new URL("/", request.url), { headers: { accept: "text/html" } }));
