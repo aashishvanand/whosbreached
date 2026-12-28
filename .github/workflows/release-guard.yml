@@ -1,0 +1,43 @@
+name: Release Guard
+
+# prod is what's live. It only ever receives pull requests from dev, and must
+# never hold commits that dev doesn't have. The rule on prod needs this check.
+
+on:
+  pull_request:
+    branches:
+      - prod
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    steps:
+    - name: PR must come from dev
+      env:
+        HEAD_REF: ${{ github.head_ref }}
+        HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        BASE_REPO: ${{ github.repository }}
+      run: |
+        if [ "$HEAD_REF" != "dev" ] || [ "$HEAD_REPO" != "$BASE_REPO" ]; then
+          echo "::error::PRs into prod must come from dev in this repository (got $HEAD_REPO:$HEAD_REF)."
+          exit 1
+        fi
+
+    - name: Checkout code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        fetch-depth: 0
+        persist-credentials: false
+
+    - name: prod must not be ahead of dev
+      run: |
+        ahead=$(git rev-list --no-merges origin/dev..origin/prod)
+        if [ -n "$ahead" ]; then
+          echo "::error::prod has commits that dev does not. Bring them into dev first."
+          git log --oneline --no-merges origin/dev..origin/prod
+          exit 1
+        fi
+        echo "prod is not ahead of dev."
