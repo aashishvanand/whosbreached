@@ -14,11 +14,23 @@ const GOOD = { confirmed: "confirmed", reported: "reported", disputed: "denied" 
 // Leak sites and trackers of leak sites are never linked. Google News links are redirects, so they can't be checked.
 export const NEVER = /(^|\.)(ransomlook\.io|ransomware\.live|ransomfeed\.it|ransom-db\.com|breachforums\.\w+|darkforums\.\w+|t\.me|telegram\.\w+|pastebin\.com|news\.google\.com)$/;
 const LAST = /(^|\.)(frenchbreaches\.com|bonjourlafuite\.eu\.org|fuitesinfos\.fr|haveibeenpwned\.com|breachnews\.com|x\.com|twitter\.com|reddit\.com|facebook\.com|linkedin\.com)$/;
+// Places where stolen data is searched, traded or passed around, and addresses that show nothing about the attack.
+const NO_NEWS = /(^|\.)(dehashed\.com|vigilante\.pw|leaked\.cx|leakforums\.\w+|sinister\.ly|memoryhackers\.org|wikileaks\.org|discord\.(com|gg)|prnt\.sc|sprunge\.us|webcache\.googleusercontent\.com|kiwifarms\.\w+)$|^(www\.)?google\.com$/;
+/** Whether an address says something about the attack: not a site's front page, nor a general list, nor one of those places. */
+export const tells = (url) => { const u = new URL(url); return !(u.pathname === "/" && !u.search) && !(u.hostname === "haveibeenpwned.com" && !u.pathname.startsWith("/Breach/")) && !NEVER.test(u.hostname) && !NO_NEWS.test(u.hostname); };
+/** The links that say something about the attack, or all of them when none does. */
+const telling = (links, url = (x) => x) => { const good = links.filter((x) => tells(url(x))); return good.length ? good : links; };
 const NOBODY = /^(un(named|disclosed|identified|known)|multiple|several|various|many|some|dozens|hundreds|thousands|customers|users|clients|an? )\b/i;
 const GROUP = /\b(customers|users|clients|subsidiaries|companies|organi[sz]ations|think tanks|repositories|packages|victims)$/i;
-const ACCIDENT = /\b(human error|by mistake|mistakenly|inadvertent(ly)?|accidental(ly)?|clerical|sent to the wrong|wrong (attachment|recipient|address)|administrative error|lost (laptop|usb|device|documents?))\b/i;
+const ACCIDENT = /\b(human error|by mistake|mistakenly|inadvertent(ly)?|accidental(ly)?|clerical|sent to the wrong|wrong (attachment|recipient|address)|administrative error|lost (laptop|usb|device|documents?)|faulty (\S+ )?(mailing|email) (script|list|system))\b/i;
 const STRONG = /\b(attack(ed|ers?)?|cyber-?attacks?|hack(ed|ers?|ing)|intru(der|ders|sion|sions)|exploited|ransomware|malware|phishing)\b/i;
 const HOSTILE = /\b(attack(s|ed|ers?)?|cyber-?attacks?|hack(s|ed|ers?|ing)?|intru(der|ders|sion|sions)|unauthori[sz]ed|ransomware|malware|malicious|phishing|stole|stolen|breached|compromised|exploit(s|ed)?|hijack(ed)?|extort\w*|third party (had )?(accessed|gained)|outside party|cybersecurity incident|cyber incident|breach|leak site|forum|third party|taken|copied|espionage|suspicious)\b/i;
+
+// Records made from a register of breach notices alone. Many notices are about a lost letter or a wrong address, so one
+// counts only when the register itself gives an attack as the cause.
+const REGISTER = /built from the regulators?'? registers? alone/i, CAUSE = /registers? gives? the cause as (.+?)\.(?:\s|$)/i, ATTACK = /hack|ransom|malware|phish|cyber-?\s?attack|intrusion|skimm/i;
+// Records that rest on a gang's own listing, even when they are marked as confirmed, unless somebody else speaks too.
+const LISTED = /\b(?:named|listed|posted|appeared) (?:on|by) .{0,80}(?:leak|extortion|ransomware|site|blog)|RansomLook/i, SPOKE = /\b(?:confirmed|said|told|notified|disclosed|acknowledged|announced|reported (?:the|a|that)|according to|statement)\b/i;
 
 /** Cuts at the end of a sentence, or of a clause when the first sentence is too long. */
 export function shorten(s, max = 420) {
@@ -74,11 +86,13 @@ export function toEntry(r, now = Date.now(), home = "") {
   const causes = (r.classification.causes || []).join(" ");
   const loose = r.classification.vector === "misconfiguration" || r.classification.impact === "exposure"; // data left open, unless someone went in
   if (/ICE-[56]\d\d/.test(causes) || r.classification.actorType === "insider" || r.classification.vector === "insider" || (ACCIDENT.test(words) && !STRONG.test(words)) || (loose && !HOSTILE.test(words))) return skip("not an attack");
+  if (REGISTER.test(summary) && !ATTACK.test(CAUSE.exec(summary)?.[1] || "")) return skip("a notice that names no attack");
+  if (LISTED.test(summary) && !SPOKE.test(summary)) return skip("only on a leak site");
   const links = [...new Set((Array.isArray(r.references) ? r.references : []).map(publicUrl).filter(Boolean))].filter((u) => !NEVER.test(new URL(u).hostname));
   links.sort((a, b) => LAST.test(new URL(a).hostname) - LAST.test(new URL(b).hostname));
   if (!links.length) return skip("no news link");
   const hosts = new Set(), seen = (u) => { const h = new URL(u).hostname.replace(/^www\./, ""); return hosts.has(h) || !hosts.add(h); };
-  const best = links.filter((u) => !seen(u)); // one link per news site
+  const best = telling(links).filter((u) => !seen(u)); // one link per news site
   const actors = (Array.isArray(r.actors) ? r.actors : []).filter((a) => a?.name).slice(0, 3);
   const named = actors.length && actors.every((a) => /^(vendor-report|government-attribution|law-enforcement|court|victim-statement)$/.test(a.attribution?.basis || ""));
   const started = day(r.dates?.occurred, date) || "";
@@ -102,20 +116,22 @@ async function getJson(fetcher, url, env) {
 
 /**
  * Where the organisation is at home. Only asked when an attack touched several countries: the feed's first one is usually
- * right, but HelloFresh of Berlin stood under Canada. Its public files on GitHub hold one page an organisation, and a
- * country read from an official register counts for more than the page's own. null: it couldn't be asked.
+ * right, but HelloFresh of Berlin stood under Canada. Its public files on GitHub hold one page an organisation. A
+ * register's country only fills a gap there: it is often a branch, such as Foxconn's in the United States. null: it
+ * couldn't be asked.
  */
 async function homeOf(fetcher, r, env) {
   const [id, nn] = /^ORG-(\d\d)\d{1,8}$/.exec(r.victim?.id || "") || []; if (!id || !env.FEED_FILES) return "";
   try {
     const o = await getJson(fetcher, `${env.FEED_FILES}/organizations/${nn}/${id}.json`, env); if (!o || o.id !== id) return "";
     const known = (c) => COUNTRIES.includes(c) ? c : "", listed = (Array.isArray(o.registry) ? o.registry : []).find((x) => x?.status === "accepted" && known(x.country));
-    return known(listed?.country) || (placesOf(r).length <= 5 ? known(o.country) : ""); // of an attack on many countries, the page's own is a guess too
+    return (placesOf(r).length <= 5 && known(o.country)) || known(listed?.country); // of an attack on many countries, the page's own is a guess too
   } catch { return null; }
 }
 
 /** Links in the first list, then those of the second that fit: five at most, none twice. */
 export const mergeSources = (first, more) => { const all = [...first]; for (const s of more) if (all.length < 5 && !all.some((x) => x.url === s.url)) all.push(s); return all; };
+const mergeLinks = (first, more) => mergeSources([], telling([...first, ...more], (s) => s.url)); // the same, without front pages when there is something better
 const isHibp = (s) => s.url.startsWith("https://haveibeenpwned.com/Breach/"); // this link is how that reader knows the attack is listed
 const FIELDS = ["org", "country", "date", "started", "started_kind", "status", "ai", "grp", "grp_status", "summary", "sources"];
 const found = (s) => isHibp(s) || !!s.date; // links that other readers added: Have I Been Pwned's page, and headlines, which carry a day
@@ -127,7 +143,7 @@ async function save(env, record, v, now, sure = true) {
     // and keeps its links and the earlier day.
     const thin = closest([...await sameAttack(env, v.org, v.country, v.date), ...await nearlySame(env, v.org, v.country, v.date, "AND origin IN ('news', 'hibp')")].filter((r) => r.origin === "hibp" || (r.origin === "news" && !r.record)), v.date);
     if (thin) {
-      const links = JSON.parse(thin.sources), sources = mergeSources(mergeSources(v.sources, links.filter(isHibp)), links);
+      const links = JSON.parse(thin.sources), sources = mergeLinks(mergeLinks(v.sources, links.filter(isHibp)), links);
       const date = thin.date < v.date ? thin.date : v.date, started = [v.started, thin.started].find((d) => d && d <= date) || "";
       const row = [v.org, v.country === "ZZ" ? thin.country : v.country, date, started, started ? v.startedKind || thin.started_kind : "", v.status, v.ai === "none" ? thin.ai : v.ai, v.group, v.groupStatus, v.summary, JSON.stringify(sources)];
       await env.DB.batch([env.DB.prepare(`UPDATE incidents SET ${FIELDS.map((f) => f + " = ?").join(", ")}, org_key = ?, origin = 'feed', record = ?, gone = CASE gone WHEN 'person' THEN gone ELSE '' END, rev = rev + 1, changed = ? WHERE id = ?`).bind(...row, normalOrg(v.org), record, new Date(now).toISOString(), thin.id), ...markDirty(env, thin.date, date)]);
@@ -146,7 +162,8 @@ async function save(env, record, v, now, sure = true) {
     v = { ...v, country: v.country === "ZZ" ? mine.country : v.country, date: mine.date < v.date ? mine.date : v.date, ai: v.ai === "none" ? mine.ai : v.ai };
     v.started = [v.started, mine.started].find((d) => d && d <= v.date) || ""; v.startedKind = v.started ? v.startedKind || mine.started_kind : "";
   }
-  const next = [v.org, v.country, v.date, v.started, v.startedKind, v.status, v.ai, v.group, v.groupStatus, v.summary, JSON.stringify(mergeSources(v.sources, JSON.parse(mine.sources).filter(found)))];
+  const others = JSON.parse(mine.sources), kept = mine.id === record.toLowerCase() ? others.filter(found) : [...others.filter(found), ...others]; // its news links stay too
+  const next = [v.org, v.country, v.date, v.started, v.startedKind, v.status, v.ai, v.group, v.groupStatus, v.summary, JSON.stringify(mergeLinks(v.sources, kept))];
   if (!mine.gone && FIELDS.every((f, n) => mine[f] === next[n])) return "same";
   await env.DB.batch([
     env.DB.prepare(`UPDATE incidents SET ${FIELDS.map((f) => f + " = ?").join(", ")}, org_key = ?, gone = '', rev = rev + 1, changed = ? WHERE id = ?`).bind(...next, normalOrg(v.org), new Date(now).toISOString(), mine.id),

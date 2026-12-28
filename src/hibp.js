@@ -3,13 +3,9 @@
 import { checkIncident, COUNTRIES, day, hostedLogo, latestDay, normalOrg, publicUrl, text } from "../public/validate.js";
 import { usedAI } from "./ai.js";
 import { COLUMNS, alike, closest, monthOf, near } from "./entries.js";
-import { NEVER, mergeSources, shorten } from "./feed.js";
+import { mergeSources, shorten, tells } from "./feed.js";
 
 const NAME = "hibp", LIST = "https://haveibeenpwned.com/api/v3/breaches", EVERY = 6 * 36e5, SMALLEST = 900, MANY = 10;
-// Places where stolen data is searched, traded or passed around, and addresses that show nothing about the attack.
-const NO_NEWS = /(^|\.)(dehashed\.com|vigilante\.pw|leaked\.cx|leakforums\.\w+|sinister\.ly|memoryhackers\.org|wikileaks\.org|discord\.(com|gg)|prnt\.sc|sprunge\.us|webcache\.googleusercontent\.com|kiwifarms\.\w+)$|^(www\.)?google\.com$/;
-/** Whether an address says something about the attack: not a site's front page, nor one of those places. */
-export const tells = (url) => { const u = new URL(url); return !(u.pathname === "/" && !u.search) && !NEVER.test(u.hostname) && !NO_NEWS.test(u.hostname); };
 export const pageOf = (name) => `https://haveibeenpwned.com/Breach/${name}`;
 const NAMED = /^[\w.-]{1,60}$/;
 

@@ -20,8 +20,17 @@ test("what may publish itself", () => {
   assert.equal(why({ references: ["https://www.ransomlook.io/x", "https://news.google.com/rss/a", "http://plain.example.com/"] }), "no news link");
   assert.equal(why({ classification: { confidence: "confirmed", causes: ["ICE-503"] } }), "not an attack");
   assert.equal(why({ title: "File sent to the wrong customer", summary: "A shop sent an order file to the wrong customer." }), "not an attack");
+  assert.equal(why({ title: "Example Corp: members' addresses exposed", summary: "A faulty AI-generated mailing script exposed members' email addresses to one another." }), "not an attack");
   assert.equal(why({ dates: { disclosed: "2027-02-01" } }), "no usable date");
   assert.equal(toEntry(record({ victim: { countries: [] } }), NOW).entry.country, "ZZ");
+});
+test("a register's notice needs an attack as its cause, and a gang's listing needs someone else's word", () => {
+  const why = (summary) => toEntry(record({ title: "Example Corp: breach", summary }), NOW).skip, end = "This record is built from the regulators' registers alone and says nothing they do not.";
+  assert.equal(why(`Example Corp notified the Indiana Attorney General of a breach affecting 451 people. ${end}`), "a notice that names no attack");
+  assert.equal(why(`Example Corp notified the regulator of a breach. The registers give the cause as unauthorised access. ${end}`), "a notice that names no attack");
+  assert.equal(why(`Example Corp notified the regulator of a breach. The registers give the cause as a hacking or IT incident. ${end}`), undefined);
+  assert.equal(why("Example Corp was named on the Lynx ransomware data-leak (extortion) site on 2025-01-22."), "only on a leak site");
+  assert.equal(why("Example Corp was named on the Lynx ransomware data-leak site, and the company confirmed that its systems were attacked."), undefined);
 });
 test("text from the feed is cleaned, and its links are checked", () => {
   const { entry } = toEntry(record({ summary: "<img src=x onerror=alert(1)> attackers got in\u202e.", references: ["javascript:alert(1)", "https://10.0.0.1/", "https://a.example.com/1?utm_source=rss", "https://a.example.com/2"] }), NOW);
@@ -109,6 +118,14 @@ test("an attack on several countries stands under the organisation's own", async
   assert.equal(await at(["CA", "FR"], german), "DE"); assert.equal(await at(["CA", "FR"], {}), "CA"); assert.equal(await at(["CA", "FR"], german, "../../x"), "CA"); assert.equal(await at(["CA"], german), "CA", "one country needs no second question");
   const many = ["NO", "FI", "NL", "DK", "CH", "BE"]; assert.equal(await at(many, { "ORG-51667.json": org({ id: "ORG-51667", country: "NO" }) }), "ZZ");
   assert.equal(await at(many, { "ORG-51667.json": org({ id: "ORG-51667", country: "NO", registry: [{ country: "SE", status: "accepted" }, { country: "FI", status: "pending" }] }) }), "SE");
+  const branch = { "ORG-51667.json": org({ id: "ORG-51667", country: "TW", registry: [{ country: "US", status: "accepted" }] }) }; assert.equal(await at(["TW", "US"], branch), "TW", "a register often names a branch");
+});
+test("a front page gives way to a link that tells of the attack, and an entry that was taken over keeps its news", async () => {
+  const env = testEnv(), front = ["https://acme.example.com/", "https://haveibeenpwned.com/PwnedWebsites"], r = record({ victim: { name: "Acme" }, references: front }), news = "https://news.example.com/acme", page = "https://haveibeenpwned.com/Breach/Acme";
+  assert.deepEqual(toEntry(r, NOW).entry.sources.map((s) => s.url), front, "better than none"); assert.deepEqual(toEntry({ ...r, references: [...front, news] }, NOW).entry.sources.map((s) => s.url), [news]);
+  await env.DB.prepare("INSERT INTO incidents (id, org, org_key, country, date, status, ai, grp_status, summary, sources, origin, record, changed) VALUES ('hibp-acme', 'Acme', 'acme', 'SG', '2026-12-05', 'verified', 'none', 'none', 'Acme was attacked.', ?, 'hibp', 'HIBP-Acme', '2026-12-06')").bind(JSON.stringify([{ url: news, name: "News" }, { url: page, name: "Have I Been Pwned" }])).run();
+  const { feed } = await save(env, [r]), links = async () => JSON.parse((await rows(env))[0].sources).map((s) => s.url).sort(); assert.equal((await rows(env)).length, 1); assert.deepEqual(await links(), [page, news].sort());
+  feed.records.push({ ...r, summary: "Acme said on 5 December 2026 that attackers copied its customer data, and gave more detail." }); await run(env, feed); assert.match((await rows(env))[0].summary, /more detail/); assert.deepEqual(await links(), [page, news].sort());
 });
 test("entries read by older rules are looked at once more, and nothing else happens to them", async () => {
   const env = testEnv({ FEED_FILES: files }), list = [record({ victim: { id: "ORG-51667", name: "HelloFresh", countries: ["CA", "FR"] } }), ...Array.from({ length: 60 }, (_, n) => record({ victim: { name: `Firm ${n} Ltd` } })), record({ victim: { name: "Hidden Co" } }), record({ victim: { name: "Vague Co" } })];

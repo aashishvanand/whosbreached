@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { countryOf, readHibp, tells, toEntry } from "../src/hibp.js";
+import { countryOf, readHibp, toEntry } from "../src/hibp.js";
+import { tells } from "../src/feed.js";
 import { publish } from "../src/entries.js";
 import { creditOf, search, readFilters } from "../src/read.js";
 import { save, NOW } from "./help/feed.js";
