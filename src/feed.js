@@ -5,7 +5,7 @@ import { add, closest, markDirty, nearlySame, sameAttack } from "./entries.js";
 
 // Raise RULES when a change to this file should also reach entries that are already here: every one of them is then
 // looked up once more, with the requests that a run has to spare.
-const RULES = 2, AGAIN = "incident-details-again";
+const RULES = 3, AGAIN = "incident-details-again";
 const NAME = "incident-details", PAGE = 200, IDS = 90; // D1 takes at most 100 values in one query
 const CC_BY = /^CC[- ]BY[- ]4\.0\b/i;
 const ID = /^INC-\d{4}-\d{1,7}$/;
@@ -50,8 +50,9 @@ const BY_OTHERS = /\b(group|gang|crew|hackers?|actors?|attackers?|intruders?|sel
 const DENIED = /\b(den(y|ies|ied|ying)|false|no (evidence|sign|trace|impact)|reject(s|ed)|disput(es|ed)|refut(es|ed))\b/i;
 const CLAIM = /\b(claim(s|ed|ing)?|(listed|named) [^.]{0,120}\bsite|leak site|extortion site|crim\w+ forum|calling (him|her|them)sel(f|ves)|threat actor)\b/i;
 /** Whether the organisation or an authority speaks in this text, and not only the attacker. */
-function speaks(s, org) {
+function speaks(s, org, actors = []) {
   const name = org.split(/[\s,]+/).find((w) => w.length > 2 && !/^(the|group|city|bank|university)$/i.test(w)) || org;
+  for (const a of actors) s = s.replaceAll(a, "The group"); // "Everest said" is the group speaking
   return SAYS.test(s.replace(NOT_SAID, " ").replace(BY_OTHERS, (all) => all.includes(name) ? all : " "));
 }
 /**
@@ -59,11 +60,11 @@ function speaks(s, org) {
  * short, an attack marked "confirmed" or "disputed" would then show nothing but the claim. In that case the feed's own
  * headline and the sentence in which the organisation or an authority speaks take the place of the opening.
  */
-export function tell(org, title, summary, status) {
+export function tell(org, title, summary, status, actors = []) {
   const cut = shorten(summary || title);
   if (!["confirmed", "denied"].includes(status) || !summary || cut === text(summary, 4000)) return cut;
-  if (status === "denied" ? DENIED.test(cut) : !CLAIM.test(cut) || speaks(cut, org)) return cut;
-  const answer = sentences(text(summary, 4000)).find((x) => !cut.includes(x) && speaks(x, org) && (status !== "denied" || DENIED.test(x))); if (!answer) return cut;
+  if (status === "denied" ? DENIED.test(cut) : !CLAIM.test(cut) || speaks(cut, org, actors)) return cut;
+  const answer = sentences(text(summary, 4000)).find((x) => !cut.includes(x) && speaks(x, org, actors) && (status !== "denied" || DENIED.test(x))); if (!answer) return cut;
   const head = title.replace(/[.\s]*$/, "."); return head.length > 200 ? shorten(answer) : `${head} ${shorten(answer, 460 - head.length)}`;
 }
 
@@ -112,7 +113,7 @@ export function toEntry(r, now = Date.now(), home = "") {
     org, country: home || (places.length && places.length <= 5 ? places[0] : "ZZ"), date, started, startedKind: started ? "attack" : "", status,
     ai: usedAI(title, summary) ? "claimed" : "none",
     group: actors.map((a) => text(a.name, 40).replaceAll(",", " ")).join(", ").slice(0, 60), groupStatus: actors.length ? (named ? "confirmed" : "claimed") : "none",
-    summary: tell(org, title, summary, status), sources: best.slice(0, 3).map((url) => ({ url })),
+    summary: tell(org, title, summary, status, actors.map((a) => text(a.name, 100)).filter((a) => a.length > 2 && !org.includes(a))), sources: best.slice(0, 3).map((url) => ({ url })),
   }, now);
   return errors ? skip("failed our checks: " + Object.keys(errors).join(", ")) : { entry: value };
 }
@@ -158,7 +159,7 @@ async function save(env, record, v, now, sure = true) {
       const links = JSON.parse(thin.sources), sources = mergeLinks(mergeLinks(v.sources, links.filter(isHibp)), links);
       const date = thin.date < v.date ? thin.date : v.date, started = [v.started, thin.started].find((d) => d && d <= date) || "";
       const row = [v.org, v.country === "ZZ" ? thin.country : v.country, date, started, started ? v.startedKind || thin.started_kind : "", v.status, v.ai === "none" ? thin.ai : v.ai, v.group, v.groupStatus, v.summary, JSON.stringify(sources)];
-      await env.DB.batch([env.DB.prepare(`UPDATE incidents SET ${FIELDS.map((f) => f + " = ?").join(", ")}, org_key = ?, origin = 'feed', record = ?, gone = CASE gone WHEN 'person' THEN gone ELSE '' END, rev = rev + 1, changed = ? WHERE id = ?`).bind(...row, normalOrg(v.org), record, new Date(now).toISOString(), thin.id), ...markDirty(env, thin.date, date)]);
+      await env.DB.batch([env.DB.prepare(`UPDATE incidents SET ${FIELDS.map((f) => f + " = ?").join(", ")}, org_key = ?, origin = 'feed', record = ?, gone = CASE gone WHEN 'person' THEN gone ELSE '' END, rev = rev + 1, changed = ? WHERE id = ? AND origin != 'person'`).bind(...row, normalOrg(v.org), record, new Date(now).toISOString(), thin.id), ...markDirty(env, thin.date, date)]);
       return "took over a thinner entry";
     }
     // Someone may have added the same attack by hand: keep their words, add the feed's links, don't list it twice.
@@ -178,7 +179,7 @@ async function save(env, record, v, now, sure = true) {
   const next = [v.org, v.country, v.date, v.started, v.startedKind, v.status, v.ai, v.group, v.groupStatus, v.summary, JSON.stringify(mergeLinks(v.sources, kept))];
   if (!mine.gone && FIELDS.every((f, n) => mine[f] === next[n])) return "same";
   await env.DB.batch([
-    env.DB.prepare(`UPDATE incidents SET ${FIELDS.map((f) => f + " = ?").join(", ")}, org_key = ?, gone = '', rev = rev + 1, changed = ? WHERE id = ?`).bind(...next, normalOrg(v.org), new Date(now).toISOString(), mine.id),
+    env.DB.prepare(`UPDATE incidents SET ${FIELDS.map((f) => f + " = ?").join(", ")}, org_key = ?, gone = '', rev = rev + 1, changed = ? WHERE id = ? AND origin != 'person' AND gone != 'person'`).bind(...next, normalOrg(v.org), new Date(now).toISOString(), mine.id),
     ...markDirty(env, mine.date, v.date)]);
   return "updated";
 }
@@ -193,13 +194,13 @@ async function rehome(env, v, now) {
     from.links = from.links.filter((x) => x !== s); if (!to.links.some((x) => x.url === s.url)) to.links.push(s);
     changed.add(from).add(to);
   }
-  if (changed.size) await env.DB.batch([...changed].flatMap((r) => [env.DB.prepare("UPDATE incidents SET sources = ?, rev = rev + 1, changed = ? WHERE id = ?").bind(JSON.stringify(r.links), new Date(now).toISOString(), r.id), ...markDirty(env, r.date)]));
+  if (changed.size) await env.DB.batch([...changed].flatMap((r) => [env.DB.prepare("UPDATE incidents SET sources = ?, rev = rev + 1, changed = ? WHERE id = ? AND rev = ?").bind(JSON.stringify(r.links), new Date(now).toISOString(), r.id, r.rev), ...markDirty(env, r.date)]));
 }
 
 async function remove(env, record, now) {
   const mine = await env.DB.prepare("SELECT id, date, origin, gone FROM incidents WHERE record = ?").bind(record).first();
   if (!mine || mine.gone || mine.origin === "person") return false;
-  await env.DB.batch([env.DB.prepare("UPDATE incidents SET gone = 'feed', rev = rev + 1, changed = ? WHERE id = ?").bind(new Date(now).toISOString(), mine.id), ...markDirty(env, mine.date)]);
+  await env.DB.batch([env.DB.prepare("UPDATE incidents SET gone = 'feed', rev = rev + 1, changed = ? WHERE id = ? AND origin != 'person' AND gone = ''").bind(new Date(now).toISOString(), mine.id), ...markDirty(env, mine.date)]);
   return true;
 }
 
@@ -226,7 +227,7 @@ export async function readFeed(env, { fetcher = fetch, now = Date.now(), budget 
   const look = async (id) => {
     const record = await getJson(fetcher, `${base}/incidents/${id}`, env); used++;
     if (record && !CC_BY.test(record.license)) throw new Error("The feed changed its licence.");
-    let home = ""; if (record && GOOD[record.classification?.confidence] && placesOf(record).length > 1 && !(home = branchOf(record))) { home = used < budget ? await homeOf(fetcher, record, env) : null; used++; }
+    let home = ""; if (record && GOOD[record.classification?.confidence] && placesOf(record).length > 1 && !(home = branchOf(record))) { home = await homeOf(fetcher, record, env); used++; }
     return { ...(record ? toEntry(record, now, home || "") : { skip: "missing" }), sure: home !== null };
   };
   /** Entries read by older rules, once more, the newest first. It only corrects: taking down stays with the list of changes. */
@@ -240,6 +241,7 @@ export async function readFeed(env, { fetcher = fetch, now = Date.now(), budget 
         if (used + 2 > budget) return;
         const { entry, sure } = await look(record);
         if (entry) { const did = await save(env, record, entry, now, sure); await rehome(env, entry, now); count(did === "same" ? "looked at again" : "corrected"); }
+        if (!sure) return; // the home country couldn't be asked, so the next run starts with this one again
         last = record;
       }
       if (results.length < budget) last = "done";
@@ -249,8 +251,8 @@ export async function readFeed(env, { fetcher = fetch, now = Date.now(), budget 
     while (more && used + 2 <= budget) {
       let page = await list(PAGE);
       const ask = page.items.flatMap((i, n) => leaves(i) || old(i) ? [] : [n]); // places of the records to look up
-      if (ask.length > budget - used) {
-        const room = Math.floor((budget - used - 1) * 0.9); if (room < 1) break; // some records need a second question
+      if (ask.length * 2 > budget - used) { // each may need a second question, for the home country
+        const room = Math.floor((budget - used - 1) / 2); if (room < 1) break;
         page = await list(ask[room]); // everything before the first record that doesn't fit
         if (page.items.filter((i) => !leaves(i) && !old(i)).length > room) break; // the list changed meanwhile
       }

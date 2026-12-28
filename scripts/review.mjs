@@ -90,7 +90,7 @@ async function form(s, fixed = {}) {
   v.date = await take("date", () => ask("Day the news reported it, YYYY-MM-DD", s.date, field("date")));
   v.started = await take("started", () => ask("Day of the attack if known, or - for none", s.started || "-", (d) => { if (d === "-") return ""; field("date")(d); if (d > v.date) throw new Error("That is after the day it was reported."); return d; }));
   v.startedKind = !v.started ? "" : s.startedKind || "attack";
-  v.status = await take("status", () => choose("How sure is it?", STATUS, s.status)); // no suggestion for a report: read the article first
+  v.status = await take("status", () => choose("How sure is it?", s.status === "verified" ? [["verified", "Have I Been Pwned checked the data"], ...STATUS] : STATUS, s.status)); // no suggestion for a report: read the article first
   v.ai = await take("ai", () => choose("AI in the attack", AI, s.ai));
   v.group = await take("group", () => ask("Hacking group, or - for none", s.group || "-", (g) => g === "-" ? "" : clean(g, 60)));
   v.groupStatus = !v.group ? "none" : await take("groupStatus", () => choose("How is the group known?", GROUP, s.groupStatus && s.groupStatus !== "none" ? s.groupStatus : "claimed"));
@@ -158,14 +158,14 @@ async function rewrite(entry, from = null, extra = "") {
 }
 /** A reader says that an entry is wrong. */
 async function dispute(s) {
-  const entry = await desk.entry(env, s.entry);
+  let entry = await desk.entry(env, s.entry);
   say(`${bold(clean(s.org))}: a reader says the entry of ${clean(s.date, 10)} is wrong.`);
   say(`${PROBLEMS[s.problem] || "Something else"}. "${clean(s.about, 1000)}"`);
   say(`${s.ours ? "They say they work for this organisation. Nobody has checked that." : "They don't say that they work there."}${s.email ? ` Answer to: ${clean(s.email, 200)}` : " They left no address."}`);
   const proof = publicUrl(s.proof); if (proof) say(dim(proof));
-  if (!entry) { say(warn("That entry is no longer on the site.")); if (await yes("Delete this report?")) await desk.reject(env, s.id); return; }
-  show(entry);
-  for (;;) {
+  for (let seen = null; ; entry = await desk.entry(env, s.entry)) { // read again each time: a source may have changed it meanwhile
+    if (!entry) { say(warn("That entry is no longer on the site.")); if (await yes("Delete this report?")) await desk.reject(env, s.id); return; }
+    if (seen !== entry.rev) show(entry); seen = entry.rev;
     const act = await choose("What now?", [...(proof ? [["open", "their page"]] : []), ["correct", "the entry"], ["take-down", "the entry, for good"], ["dismiss", "the report"], ["skip"], ["quit"]], proof ? "open" : "skip");
     if (act === "quit" || act === "skip") return act;
     if (act === "open") openPage(proof);
