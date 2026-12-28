@@ -1,4 +1,4 @@
-import { COUNTRIES, KINDS, checkSuggestion, checkIncident, publicUrl } from "./validate.js";
+import { COUNTRIES, checkSuggestion, hostedLogo, publicUrl } from "./validate.js";
 import { NAME } from "./site.js";
 import { LOGOS } from "./logos.js";
 import { store } from "./store.js";
@@ -28,8 +28,10 @@ function el(tag, props = {}, ...kids) {
 }
 
 const PER_PAGE = 40;
-let all = [], queue = [], loaded = false, reviewer = false, shownOf = null; // `all` holds one month: the one named in shownOf
+let all = [], loaded = false, shownOf = null; // `all` holds one month: the one named in shownOf
 let wanted = document.body.dataset.country || null; // the country in the address, until its month has loaded
+const dated = (path) => /^\/(\d{4}-\d\d)$/.exec(path)?.[1]; // the month in an address such as /2016-05
+let path = location.pathname;
 let index = { months: {}, checked: "" }, month = today.slice(0, 7), chosen = null, asked = null, room = PER_PAGE;
 const groupsOf = (i) => (i.group || "").split(",").map((g) => g.trim()).filter(Boolean);
 
@@ -42,8 +44,8 @@ function logo(i) {
     const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
     path.setAttribute("d", LOGOS[known].path); path.setAttribute("fill", "#" + LOGOS[known].hex);
     svg.append(path); box.append(svg);
-  } else if (/^\/logo\/[\w-]+$/.test(i.logo || "")) {
-    const img = el("img", { src: i.logo, alt: "", loading: "lazy" });
+  } else if (/^\/logo\/[\w-]+$/.test(i.logo || "") || hostedLogo(i.logo)) { // our own copy, or one of the two sites that host logos
+    const img = el("img", { src: i.logo, alt: "", loading: "lazy", referrerpolicy: "no-referrer" });
     img.addEventListener("error", () => { img.remove(); box.textContent = letters(i.org); });
     box.append(img);
   } else box.textContent = letters(i.org);
@@ -80,29 +82,41 @@ function fillFilters() {
   if (loaded) wanted = null;
 }
 
+/** Every month that has entries, newest first, so nobody has to press "previous" a hundred times. */
+function fillMonths() {
+  const box = $("f-month"), list = [...new Set([month, ...Object.keys(index.months)])].sort().reverse(), key = list.join();
+  if (box.dataset.key !== key) {
+    const years = [...new Set(list.map((m) => m.slice(0, 4)))];
+    box.replaceChildren(...years.map((y) => el("optgroup", { label: y }, list.filter((m) => m.startsWith(y)).map((m) => el("option", { value: m }, monthName(m))))));
+    box.dataset.key = key;
+  }
+  box.value = month;
+}
+
 function draw() {
   if (!loaded) return;
   const inMonth = all.filter(matches);
   const filtered = !!($("f-text").value.trim() || $("f-country").value || $("f-cause").value);
-  $("f-clear").hidden = !filtered;
+  $("f-clear").hidden = !filtered; $("everywhere").hidden = !$("f-country").value;
 
   const ai = inMonth.filter((i) => i.ai !== "none").length, places = new Set(inMonth.map((i) => i.country)).size;
   $("finding").textContent = `${inMonth.length.toLocaleString("en")} ${inMonth.length === 1 ? "attack" : "attacks"} reported in ${$("f-country").value && $("f-country").value !== "ZZ" ? country($("f-country").value) + ", " : ""}${monthName(month)}`;
   $("finding-more").textContent = inMonth.length ? `${places > 1 ? `In ${plural(places, "country", "countries")}. ` : ""}${ai ? `${ai === 1 ? "AI was used, or may have been, in 1 of them." : `AI was used, or may have been, in ${ai} of them.`}` : "None is linked to AI so far."}` : filtered ? "Nothing matches your filters this month." : "Nothing on the calendar for this month yet.";
 
-  $("month-name").textContent = monthName(month);
+  $("month-name").textContent = monthName(month); fillMonths();
   $("next").disabled = month >= today.slice(0, 7);
   drawLink();
   const byDay = Map.groupBy ? Map.groupBy(inMonth, (i) => i.date) : inMonth.reduce((m, i) => m.set(i.date, [...(m.get(i.date) || []), i]), new Map());
+  const busiest = Math.max(8, ...[...byDay.values()].map((l) => l.length)), level = (n) => Math.ceil(4 * n / busiest); // four shades, and a quiet month stays pale
   const first = new Date(month + "-01T00:00:00Z"), blank = (first.getUTCDay() + 6) % 7;
   const length = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
   const focus = document.activeElement?.dataset?.day;
   $("grid").replaceChildren(...Array.from({ length: blank }, () => el("span", { class: "day" })), ...Array.from({ length }, (_, n) => {
     const d = `${month}-${pad(n + 1)}`, list = (byDay.get(d) || []).slice().sort((a, b) => rank(b) - rank(a)), mark = d === today ? " today" : "";
-    if (!list.length) return el("div", { class: "day" + mark }, el("span", { class: "n" }, String(n + 1)));
+    if (!list.length) return el("div", { class: "day" + mark + (d > today ? " ahead" : "") }, el("span", { class: "n" }, String(n + 1)));
     const most = 4, tiles = list.length > most ? most - 1 : list.length;
-    return el("button", { type: "button", class: "day" + mark, "data-day": d, "aria-pressed": String(d === chosen),
-      "aria-label": `${dayName(d)}: ${list.slice(0, 5).map((i) => i.org).join(", ")}${list.length > 5 ? ` and ${list.length - 5} more` : ""}`, onclick: () => pickDay(d === chosen ? null : d) },
+    return el("button", { type: "button", class: `day l${level(list.length)}${mark}`, "data-day": d, "aria-pressed": String(d === chosen),
+      "aria-label": `${dayName(d)}, ${plural(list.length, "attack")}: ${list.slice(0, 5).map((i) => i.org).join(", ")}${list.length > 5 ? ` and ${list.length - 5} more` : ""}`, onclick: () => pickDay(d === chosen ? null : d) },
       el("span", { class: "n" }, String(n + 1)),
       el("span", { class: "tiles" }, list.slice(0, tiles).map(logo),
         list.length > tiles && el("span", { class: "more large" }, `+${list.length - tiles}`),
@@ -115,14 +129,16 @@ function draw() {
   $("whole").hidden = !chosen;
   if (shown.length) {
     const rest = shown.length - room;
-    return $("list").replaceChildren(...shown.slice(0, room).map(item), ...(rest > 0 ? [el("button", { type: "button", class: "more-items", onclick: more }, `Show ${Math.min(rest, PER_PAGE)} more of ${rest}`)] : []));
+    const rows = shown.slice(0, room).flatMap((i, n, list) => [!chosen && i.date !== list[n - 1]?.date && el("h3", { class: "day-name" }, dayName(i.date), el("span", {}, plural(byDay.get(i.date).length, "attack"))), item(i)]).filter(Boolean);
+    return $("list").replaceChildren(...rows, rest > 0 ? el("button", { type: "button", class: "more-items", onclick: more }, `Show ${Math.min(rest, PER_PAGE)} more of ${rest}`) : missing());
   }
   const other = filtered ? null : Object.keys(index.months).filter((m) => m !== month).sort().pop();
   $("list").replaceChildren(el("div", { class: "empty" },
     el("p", {}, filtered ? "No attack matches these filters this month." : chosen ? "No attack was reported on this day." : "No attack has been added for this month."),
-    other ? el("button", { type: "button", onclick: () => go(other) }, `Go to ${monthName(other)}`) : filtered ? el("p", {}, "Try another month.") : el("a", { href: "#suggest" }, "Suggest one")));
+    other && el("button", { type: "button", onclick: () => turn(other) }, `Go to ${monthName(other)}`), filtered && el("p", {}, "Try another month or clear the filters."), missing()));
 }
-function more() { const at = room; room += PER_PAGE; draw(); $("list").children[at]?.querySelector("a")?.focus({ preventScroll: true }); }
+const missing = () => el("p", { class: "missing" }, "Is one missing? ", el("a", { href: "#suggest" }, "Report a missing attack"));
+function more() { const at = room; room += PER_PAGE; draw(); $("list").querySelectorAll(".item")[at]?.querySelector("a")?.focus({ preventScroll: true }); }
 
 /** The subscription follows the country and cause picked in the filters. */
 function drawLink() {
@@ -135,55 +151,54 @@ function drawLink() {
   $("cal-link").value = url;
 }
 
-const WHEN = { attack: "attacked", detected: "detected" };
-const SURE = { confirmed: "Attack confirmed", reported: "Not confirmed by the organisation", claimed: "Only the attacker says so", denied: "Disputed" };
+const when = (i) => i.startedKind === "detected" ? "detected" : /^HIBP-/.test(i.record || "") ? "attacked around" : "attacked"; // that list says its days aren't always exact
+const SURE = { confirmed: "Attack confirmed", verified: "Data verified by Have I Been Pwned", reported: "Not confirmed by the organisation", claimed: "Only the attacker says so", denied: "Disputed" };
 function causes(i) {
   const tags = [];
   if (i.ai === "confirmed") tags.push(["hot", "AI used"]);
   if (i.ai === "claimed") tags.push(["warm", "AI reported"]);
   if (i.group) tags.push(i.groupStatus === "confirmed" ? ["who", i.group] : ["open", `Claimed by ${i.group}`]);
-  if (!tags.length) tags.push(["open", "Cause not known yet"]);
   return tags;
 }
+/** Where the entry's facts come from. Both licences ask for this credit. */
+function credit(i) {
+  const [, from, id] = /^(INC|HIBP)-([\w.-]+)$/.exec(i.record || "") || [], out = (href, label) => el("a", { href, target: "_blank", rel: "noopener noreferrer" }, label);
+  if (from === "INC") return el("p", { class: "credit" }, i.auto ? "Shortened from " : "Also in ", out("https://www.incidentdetails.com/en/incident/" + i.record.toLowerCase(), `Incident Details ${i.record}`));
+  if (from === "HIBP") return el("p", { class: "credit" }, "From ", out("https://haveibeenpwned.com/Breach/" + id, "Have I Been Pwned"), ", on the day it was listed there.");
+  return i.headline && el("p", { class: "credit" }, "Added automatically from a news headline.");
+}
 function item(i) {
-  const node = el("article", { class: "item" }, logo(i),
-    el("h3", {}, i.org),
-    el("p", { class: "where" }, `${country(i.country)} · Reported ${dayName(i.date)}${i.started && i.started !== i.date ? `, ${WHEN[i.startedKind] || "attacked"} ${dayName(i.started, i.started.slice(0, 4) !== i.date.slice(0, 4))}` : ""}`),
-    el("div", { class: "tags" }, causes(i).map(([c, t]) => el("span", { class: c }, t)), el("span", {}, SURE[i.status])),
+  return el("article", { class: "item" }, logo(i),
+    el("h4", {}, i.org),
+    el("p", { class: "where" }, `${country(i.country)}${i.started && i.started !== i.date ? `, ${when(i)} ${dayName(i.started, i.started.slice(0, 4) !== i.date.slice(0, 4))}` : ""}`),
+    el("div", { class: "tags" }, el("span", { class: "sure " + i.status }, SURE[i.status]), causes(i).map(([c, t]) => el("span", { class: c }, t))),
     el("p", {}, i.summary),
     el("div", { class: "read" }, (i.sources || []).map((s) => {
       const href = publicUrl(s.url);
       return href && el("a", { href, target: "_blank", rel: "noopener noreferrer nofollow ugc" }, `Read at ${s.name || new URL(href).hostname}`);
     })),
-    /^INC-\d{4}-\d+$/.test(i.record || "") && el("p", { class: "credit" }, i.auto ? "Shortened from " : "Also in ", el("a", { href: "https://www.incidentdetails.com/en/incident/" + i.record.toLowerCase(), target: "_blank", rel: "noopener noreferrer" }, `Incident Details ${i.record}`)));
-  if (i.headline) node.append(el("p", { class: "credit" }, "Added automatically from a news headline."));
-  if (reviewer) node.append(twoStep("Take down", `Take ${i.org} down?`, () => store.takeDown(i.id), "takedown quiet"));
-  return node;
+    credit(i));
 }
-/** A button that asks once more in place before it acts. */
-function twoStep(label, question, act, cls = "") {
-  const b = el("button", { type: "button", class: cls }, label);
-  let armed = 0;
-  b.addEventListener("click", async () => {
-    if (!armed) { b.textContent = question; armed = setTimeout(() => { armed = 0; b.textContent = label; }, 5000); return; }
-    clearTimeout(armed); armed = 0; b.disabled = true;
-    try { await act(); } catch (e) { b.disabled = false; b.textContent = e.message; }
-  });
-  return b;
-}
-/** Keeps the address in step with the picked country, so /sg can be shared. */
+/** Keeps the address in step with the picked country or month, so /sg and /2016-05 can be shared. The home page picks the visitor's own country, so everything is at /all. */
 function address() {
   if (!store.paths) return;
-  const c = $("f-country").value, to = c && c !== "ZZ" ? "/" + c.toLowerCase() : "/";
-  if (location.pathname !== to) { history.pushState(null, "", to); document.title = c && c !== "ZZ" ? `Cyber attacks in ${country(c)} | ${NAME}` : `${NAME}: cyber attacks, day by day`; }
+  const c = $("f-country").value, one = c && c !== "ZZ", newest = month >= (Object.keys(index.months).sort().pop() || ""), to = one ? "/" + c.toLowerCase() : newest ? "/all" : "/" + month;
+  if (location.pathname !== to && !(to === "/all" && location.pathname === "/")) {
+    history.pushState(null, "", to); path = to; entitle();
+  }
+}
+/** The tab's title follows the address, the same way as the server writes it. */
+function entitle() {
+  const c = /^\/([a-z]{2})$/.exec(path)?.[1], m = dated(path);
+  document.title = c || m ? `Cyber attacks and data breaches in ${c ? country(c.toUpperCase()) : monthName(m)} | ${NAME}` : `${NAME}: cyber attacks and data breaches, day by day`;
 }
 function pickDay(d) { chosen = d; room = PER_PAGE; draw(); if (d && matchMedia("(max-width:940px)").matches) { $("list-name").scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion:reduce)").matches ? "auto" : "smooth" }); } }
 /** Shows a month, fetching it first. If another month is asked for meanwhile, the late answer is dropped. */
-async function go(m, d = null, fresh = false) {
+async function go(m, d = null) {
   month = m; chosen = d; room = PER_PAGE;
   $("month-name").textContent = monthName(m); $("grid").setAttribute("aria-busy", "true");
   try {
-    const list = await store.month(m, fresh);
+    const list = await store.month(m);
     if (month !== m) return;
     all = list.filter((i) => i && typeof i.org === "string" && /^\d{4}-\d\d-\d\d$/.test(i.date) && i.date.startsWith(m) && SURE[i.status]);
     shownOf = m; loaded = true; fillFilters(); draw();
@@ -232,81 +247,13 @@ const restore = (d) => { for (const x of fields()) if (d && x.id in d) { if (x.t
 const saveDraft = () => { try { sessionStorage.setItem(DRAFT, JSON.stringify(snapshot())); } catch {} };
 const clearDraft = () => { try { sessionStorage.removeItem(DRAFT); } catch {} };
 
-// ---- Review ----
-const jobs = new Map(); // id -> element, so typing in one job survives another arriving
 const ago = (iso) => { const h = (Date.now() - Date.parse(iso)) / 36e5; return h < 1 ? "in the last hour" : h < 48 ? `${plural(Math.round(h), "hour")} ago` : `${Math.round(h / 24)} days ago`; };
-const feedNote = () => !feed ? "" : feed.error ? `Automatic updates stopped: ${feed.error} The last good one was ${feed.checked ? ago(feed.checked) : "never"}. ` : `Automatic updates are working, last checked ${ago(feed.checked)}. `;
-let feed = null, outlets = [];
-function drawQueue() {
-  $("pending").textContent = queue.length || "";
-  $("nav-review").hidden = !reviewer; // reviewers sign in at #review, which the public pages don't point to
-  $("signin").hidden = reviewer || !store.needsKey;
-  $("queue").hidden = !reviewer;
-  $("outlets").hidden = !reviewer || !store.outlets;
-  $("r-lead").textContent = !reviewer ? (store.needsKey ? "Only reviewers can open the queue." : "Only this page's owner can review.")
-    : feedNote() + (queue.length ? `${plural(queue.length, "suggestion")} waiting. Nothing here is public.` : "No suggestion is waiting.");
-  for (const [id, node] of jobs) if (!queue.some((s) => s.id === id)) { node.remove(); jobs.delete(id); }
-  for (const s of queue) if (!jobs.has(s.id)) { const node = job(s); jobs.set(s.id, node); $("queue").append(node); }
-}
-/** The trusted news outlets, with a form to add one. */
-function drawOutlets() {
-  $("o-list").replaceChildren(...outlets.map((o) => {
-    const note = el("p", { role: "status" }), button = el("button", { type: "button" }, o.active ? "Pause" : "Resume");
-    button.addEventListener("click", async () => { button.disabled = true; try { await store.outlets.turn(o.id, !o.active); } catch (e) { button.disabled = false; note.textContent = e.message; } });
-    const state = !o.active ? "Paused." : o.error ? `Not working. ${o.error}` : !o.checked ? "Not checked yet." : o.seen ? `Working, newest headline ${ago(o.seen)}.` : "No headline from this outlet so far.";
-    return el("li", {}, el("div", {}, el("b", {}, o.name), el("p", { class: o.active && o.error ? "warn" : "" }, `${state} ${o.feed ? "Read from its own feed." : "Read from GDELT's index of headlines."}`), note),
-      el("div", { class: "acts" }, button, twoStep("Remove", `Remove ${o.name}?`, () => store.outlets.remove(o.id))));
-  }));
-}
-function job(s) {
-  const p = `r-${s.id}-`, news = publicUrl(s.news), logoUrl = publicUrl(s.logoUrl);
-  const field = (name, label, control) => el("label", { for: p + name }, label, control);
-  const input = (name, value, props = {}) => el("input", { id: p + name, value, ...props });
-  const select = (name, value, options) => { const x = el("select", { id: p + name }, options.map(([v, t]) => el("option", { value: v }, t))); x.value = value; return x; };
-  const cs = el("select", { id: p + "country" }, countryOptions(), el("option", { value: "ZZ" }, country("ZZ"))); cs.value = s.country;
-  const summary = el("textarea", { id: p + "summary", rows: 3, maxlength: 500 }); summary.value = s.summary;
-  const same = s.same || [];
-  const read = el("input", { type: "checkbox", id: p + "read" }), note = el("p", { role: "status" });
-  const publish = el("button", { type: "button", class: "go" }, "Publish");
-  const node = el("section", { class: "job" },
-    el("div", { class: "fresh" }, logo({ org: s.org, ai: s.ai ? "claimed" : "none" }), el("h2", {}, s.org)),
-    el("div", { class: "facts" },
-      el("p", {}, "Article: ", news ? el("a", { href: news, target: "_blank", rel: "noopener noreferrer nofollow" }, news) : "not a safe address"),
-      s.from ? el("p", {}, `${s.from}'s headline: "${s.headline}"`) : el("p", {}, `Logo: ${logoUrl || "not a safe address"}`),
-      same.length > 0 && el("p", { class: "warn" }, `Possible repeat: ${same.map((i) => `${i.org}, ${dayName(i.date, true)}${i.gone ? " (taken down)" : ""}`).join("; ")}.`)),
-    el("div", { class: "two" },
-      field("org", "Company or public body", input("org", s.org, { maxlength: 100 })), field("country", "Country", cs),
-      field("date", "Day the news reported it", input("date", s.date, { type: "date", max: today })),
-      field("started", "Earlier day, if known", input("started", s.started || "", { type: "date", max: today })),
-      field("startedKind", "What that earlier day was", select("startedKind", s.startedKind || "attack", KINDS.map((k) => [k, k === "attack" ? "The attack" : "Its discovery"]))),
-      field("status", "How sure is it?", select("status", "", [["", "Choose from the article"], ...Object.entries(SURE)])),
-      field("ai", "AI", select("ai", s.ai ? "claimed" : "none", [["none", "Not mentioned as a cause"], ["claimed", "Reported or suspected"], ["confirmed", "Confirmed by the organisation or an authority"]])),
-      field("group", "Hacking group", input("group", s.group, { maxlength: 60 })),
-      field("groupStatus", "How the group is known", select("groupStatus", s.group ? "claimed" : "none", [["none", "No group named"], ["claimed", "The group claims it"], ["confirmed", "Named by the organisation, police or a security firm"]]))),
-    field("summary", "Summary", summary),
-    field("name", "Name of the news site", input("name", s.from || (news ? new URL(news).hostname.replace(/^www\./, "") : ""), { maxlength: 60 })),
-    el("label", { class: "tick", for: p + "read" }, read, el("span", {}, "I read the article and it supports this entry")),
-    note,
-    el("div", { class: "acts" }, publish, twoStep("Reject", "Reject for good?", () => store.reject(s.id))));
-  publish.addEventListener("click", async () => {
-    note.textContent = "";
-    const v = (k) => node.querySelector("#" + CSS.escape(p + k)).value;
-    const { value, errors } = checkIncident({ ...Object.fromEntries(["org", "country", "date", "started", "startedKind", "status", "ai", "group", "groupStatus", "summary"].map((k) => [k, v(k)])), sources: [{ url: s.news, name: v("name") }] });
-    showErrors(p, errors);
-    if (errors) { note.textContent = errors.sources || "Check the marked fields."; return; }
-    if (!read.checked) { note.textContent = "Read the article first, then tick the box."; read.focus(); return; }
-    publish.disabled = true;
-    try { await store.publish(s.id, { ...value, logoUrl: logoUrl || "" }); }
-    catch (e) { publish.disabled = false; note.textContent = e.message; }
-  });
-  return node;
-}
 
 // ---- Pages ----
 function route() {
-  const at = location.hash.slice(1), page = ["suggest", "review"].includes(at) ? at : "calendar";
+  const at = location.hash.slice(1), page = at === "suggest" ? at : "calendar";
   if (/^\d{4}-\d\d-\d\d$/.test(at) && loaded && chosen !== at) go(at.slice(0, 7), at); // calendar entries link to their day
-  for (const p of ["calendar", "suggest", "review"]) $(p + "-page").hidden = p !== page;
+  for (const p of ["calendar", "suggest"]) $(p + "-page").hidden = p !== page;
   document.querySelectorAll("nav a").forEach((a) => a.getAttribute("href") === "#" + page ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
   if (asked !== null && asked !== page) scrollTo(0, 0);
   asked = page;
@@ -331,28 +278,24 @@ $("foot-note").textContent = store.note; $("foot-note").hidden = !store.note;
 fillFilters();
 for (const id of ["f-text", "f-country", "f-cause"]) $(id).addEventListener("input", () => { chosen = null; room = PER_PAGE; draw(); if (id === "f-country") address(); });
 $("f-clear").addEventListener("click", () => { for (const id of ["f-text", "f-country", "f-cause"]) $(id).value = ""; chosen = null; draw(); address(); $("f-text").focus(); });
-$("prev").addEventListener("click", () => go(shift(month, -1)));
-$("next").addEventListener("click", () => go(shift(month, 1)));
+const turn = (m) => { go(m); address(); };
+$("f-month").addEventListener("change", (e) => turn(e.target.value));
+$("prev").addEventListener("click", () => turn(shift(month, -1)));
+$("next").addEventListener("click", () => turn(shift(month, 1)));
 $("whole").addEventListener("click", () => pickDay(null));
 $("suggest").addEventListener("submit", send);
 $("suggest").addEventListener("input", () => { saveDraft(); globalThis.claude?.hot?.snapshot?.(() => ({ draft: snapshot() })); });
-$("o-form").addEventListener("submit", async (e) => {
-  e.preventDefault(); const note = $("o-note"), v = { name: $("o-name").value, hosts: $("o-hosts").value, feed: $("o-feed").value };
-  note.textContent = ""; showErrors("o-", {});
-  try { await store.outlets.add(v); $("o-form").reset(); note.textContent = `${v.name} is on the list. Its headlines come in with the next update.`; } catch (x) { showErrors("o-", x.errors); note.textContent = x.message; }
-});
-$("signin").addEventListener("submit", async (e) => {
-  e.preventDefault(); $("r-signin-note").textContent = "";
-  try { await store.signIn($("r-key").value); $("r-key").value = ""; } catch (x) { $("r-signin-note").textContent = x.message; }
-});
 addEventListener("hashchange", route);
 addEventListener("popstate", () => { // back and forward
   const c = /^\/([a-z]{2})$/.exec(location.pathname)?.[1]?.toUpperCase() || "";
-  if (store.paths && loaded && c !== $("f-country").value) { wanted = c; fillFilters(); chosen = null; room = PER_PAGE; draw(); }
+  if (!store.paths || !loaded || location.pathname === path) return; // only the part after # changed
+  path = location.pathname; wanted = c; entitle();
+  const m = dated(path) || (c ? month : Object.keys(index.months).sort().pop());
+  if (m && m !== month) go(m); else { fillFilters(); chosen = null; room = PER_PAGE; draw(); }
 });
 try { restore(JSON.parse(sessionStorage.getItem(DRAFT))); } catch {}
 globalThis.claude?.hot?.ready?.((d) => d?.draft && restore(d.draft));
-route(); drawQueue();
+route();
 $("cal-copy").addEventListener("click", async () => {
   const box = $("cal-link"), note = $("cal-note");
   try { await navigator.clipboard.writeText(box.value); note.textContent = "Link copied."; } catch { box.select(); note.textContent = "Press and hold the link to copy it."; }
@@ -362,12 +305,11 @@ store.start({
     const first = !loaded; index = i;
     const days = i.checked ? (Date.now() - Date.parse(i.checked)) / 864e5 : 0;
     $("fresh-note").textContent = !i.checked ? "" : days > 1.5 ? `New attacks haven't come in for ${Math.round(days)} days, so the calendar may be behind.` : `New attacks are added automatically. Last checked ${ago(i.checked)}.`;
-    if (!first) return go(month, chosen, true);
+    if (!first) return go(month, chosen);
     const at = /^#(\d{4}-\d\d)-\d\d$/.exec(location.hash);
     if (at) return go(at[1], location.hash.slice(1));
+    const start = document.body.dataset.month; if (start) return go(start); // a month's page, or the newest month that a country has something in
     return go(i.months[month] ? month : Object.keys(i.months).sort().pop() || month);
   },
-  queue(list, state, papers) { queue = list; feed = state || null; outlets = papers || []; drawQueue(); drawOutlets(); },
-  reviewer(yes) { reviewer = yes; drawQueue(); draw(); },
   problem,
 });

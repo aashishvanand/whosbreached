@@ -23,8 +23,11 @@ export function checkOutlet(i) {
   return Object.keys(errors).length ? { errors } : { value: { name, hosts: hosts.join(", "), feed: feed && publicUrl(feed) } };
 }
 export async function firstOutlets(env) {
-  if (await env.DB.prepare("SELECT 1 FROM feeds WHERE name = 'outlets'").first()) return; // once, so one that was removed stays away
-  await env.DB.batch([...await Promise.all(OUTLETS.map(async (o) => env.DB.prepare("INSERT OR IGNORE INTO outlets (id, name, hosts, feed, active) VALUES (?, ?, ?, ?, ?)").bind(await hash(o.name), o.name, o.hosts, o.feed, o.paused ? 0 : 1))), env.DB.prepare("INSERT INTO feeds (name) VALUES ('outlets')")]);
+  // Each batch goes in once, so an outlet that a reviewer removed stays away.
+  const state = await env.DB.prepare("SELECT cursor FROM feeds WHERE name = 'outlets'").first(), done = state ? +state.cursor || 1 : 0;
+  const fresh = OUTLETS.filter((o) => (o.batch || 1) > done); if (!fresh.length) return;
+  const known = new Set((await env.DB.prepare("SELECT lower(name) AS name FROM outlets").all()).results.map((o) => o.name));
+  await env.DB.batch([...await Promise.all(fresh.filter((o) => !known.has(o.name.toLowerCase())).map(async (o) => env.DB.prepare("INSERT OR IGNORE INTO outlets (id, name, hosts, feed, active) VALUES (?, ?, ?, ?, ?)").bind(await hash(o.name), o.name, o.hosts, o.feed, o.paused ? 0 : 1))), env.DB.prepare("INSERT INTO feeds (name, cursor) VALUES ('outlets', ?1) ON CONFLICT (name) DO UPDATE SET cursor = ?1").bind(String(Math.max(...fresh.map((o) => o.batch || 1))))]);
 }
 
 // ---- Reading ----
@@ -89,6 +92,8 @@ async function readGdelt(env, outlets, fetcher, now) {
   if (!last || Math.abs(stamp(last) - now) > 2 * 864e5) throw new Error("GDELT's index hasn't moved for days.");
   const cursor = outlets.map((o) => o.cursor).filter((c) => /^\d{14}$/.test(c)).sort()[0];
   let t = Math.max(cursor ? stamp(cursor) + 9e5 : 0, stamp(last) - 23 * 9e5); // at most six hours back
+  const byHost = new Map(outlets.flatMap((o) => hostsOf(o).map((h) => [h, o])));
+  const whose = (site) => { for (let s = site; s.includes("."); s = s.slice(s.indexOf(".") + 1)) if (byHost.has(s)) return byHost.get(s); };
   const found = new Map(outlets.map((o) => [o.id, []])); let read = 0, done = cursor || "";
   for (; t <= stamp(last) && read < 4; t += 9e5, read++) {
     let file; try { file = await get(fetcher, `${GDELT}${unstamp(t)}.gkg.csv.zip`, env, {}, 25e6); } catch (e) { if (!/404/.test(e.message)) throw e; done = unstamp(t); continue; } // now and then one is missing
@@ -96,7 +101,7 @@ async function readGdelt(env, outlets, fetcher, now) {
       const a = line.indexOf("\t"), b = line.indexOf("\t", a + 1), c = line.indexOf("\t", b + 1), d = line.indexOf("\t", c + 1), e = line.indexOf("\t", d + 1);
       if (e < 0) return;
       const site = line.slice(c + 1, d); if (site.length > 60) return;
-      const o = outlets.find((x) => hostsOf(x).some((h) => site === h || site.endsWith("." + h))); if (!o) return;
+      const o = whose(site); if (!o) return;
       const url = publicUrl(line.slice(d + 1, e).replace(/^http:/, "https:")), title = plain(/<PAGE_TITLE>([\s\S]*?)<\/PAGE_TITLE>/.exec(line)?.[1] || "", 300);
       if (url && title && from(url, o)) found.get(o.id).push({ title, url, at: stamp(line.slice(a + 1, b)), about: "" });
     });
@@ -164,6 +169,8 @@ export async function readNews(env, { fetcher = fetch, now = Date.now() } = {}) 
   const { results: outlets } = await env.DB.prepare("SELECT * FROM outlets WHERE active = 1 ORDER BY name").all();
   const waiting = await tidy(env, now), room = { left: MOST }, tally = {};
   const settle = (o, error, set = {}) => env.DB.prepare(`UPDATE outlets SET error = ?${error ? "" : ", ok_at = ?"}${Object.keys(set).map((k) => `, ${k} = ?`).join("")} WHERE id = ?`).bind(text(error, 200), ...(error ? [] : [iso(now)]), ...Object.values(set), o.id).run();
+  /** One write for many outlets: a run may ask the database only so many questions. D1 takes 100 values at most in each. */
+  const together = async (list, set, ...values) => { for (let n = 0; n < list.length; n += 90) { const ids = list.slice(n, n + 90).map((o) => o.id); await env.DB.prepare(`UPDATE outlets SET ${set} WHERE id IN (${ids.map(() => "?").join(",")})`).bind(...values, ...ids).run(); } };
   const work = async (o, stories, since, set) => {
     for (const s of stories.filter((s) => s.at > since && s.at > now - FRESH && s.at < now + 864e5 && from(s.url, o)).sort((a, b) => a.at - b.at)) { const k = await take(env, s, o, waiting, room, now); tally[k] = (tally[k] || 0) + 1; }
     const last = Math.max(0, ...stories.map((s) => s.at).filter((t) => t <= now + 36e5));
@@ -183,8 +190,9 @@ export async function readNews(env, { fetcher = fetch, now = Date.now() } = {}) 
   if (rest.length) {
     try {
       const { found, cursor } = await readGdelt(env, rest, fetcher, now);
-      for (const o of rest) { const seen = new Set(); try { await work(o, found.get(o.id).filter((s) => !seen.has(s.url) && seen.add(s.url)), 0, { cursor }); } catch (e) { await settle(o, e.message); } }
-    } catch (e) { for (const o of rest) await settle(o, e.message); }
+      for (const o of rest.filter((o) => found.get(o.id).length)) { const seen = new Set(); try { await work(o, found.get(o.id).filter((s) => !seen.has(s.url) && seen.add(s.url)), 0, { cursor }); } catch (e) { await settle(o, e.message); } }
+      await together(rest.filter((o) => !found.get(o.id).length), "error = '', ok_at = ?, cursor = ?", iso(now), cursor);
+    } catch (e) { await together(rest, "error = ?", text(e.message, 200)); }
   }
   return { tally };
 }

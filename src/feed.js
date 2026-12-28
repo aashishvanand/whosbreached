@@ -3,13 +3,13 @@ import { checkIncident, normalOrg, publicUrl, text, day, latestDay, COUNTRIES } 
 import { usedAI } from "./ai.js";
 import { add, markDirty, nearlySame, sameAttack } from "./entries.js";
 
-const NAME = "incident-details", PAGE = 20;
+const NAME = "incident-details", PAGE = 200, IDS = 90; // D1 takes at most 100 values in one query
 const CC_BY = /^CC[- ]BY[- ]4\.0\b/i;
 const ID = /^INC-\d{4}-\d{1,7}$/;
 const GOOD = { confirmed: "confirmed", reported: "reported", disputed: "denied" }; // "claimed" means only the attacker says so: never published by itself
 
 // Leak sites and trackers of leak sites are never linked. Google News links are redirects, so they can't be checked.
-const NEVER = /(^|\.)(ransomlook\.io|ransomware\.live|ransomfeed\.it|ransom-db\.com|breachforums\.\w+|darkforums\.\w+|t\.me|telegram\.\w+|pastebin\.com|news\.google\.com)$/;
+export const NEVER = /(^|\.)(ransomlook\.io|ransomware\.live|ransomfeed\.it|ransom-db\.com|breachforums\.\w+|darkforums\.\w+|t\.me|telegram\.\w+|pastebin\.com|news\.google\.com)$/;
 const LAST = /(^|\.)(frenchbreaches\.com|bonjourlafuite\.eu\.org|fuitesinfos\.fr|haveibeenpwned\.com|breachnews\.com|x\.com|twitter\.com|reddit\.com|facebook\.com|linkedin\.com)$/;
 const NOBODY = /^(un(named|disclosed|identified|known)|multiple|several|various|many|some|dozens|hundreds|thousands|customers|users|clients|an? )\b/i;
 const GROUP = /\b(customers|users|clients|subsidiaries|companies|organi[sz]ations|think tanks|repositories|packages|victims)$/i;
@@ -70,30 +70,33 @@ async function getJson(fetcher, url, env) {
   return JSON.parse(body);
 }
 
+/** Links in the first list, then those of the second that fit: five at most, none twice. */
+export const mergeSources = (first, more) => { const all = [...first]; for (const s of more) if (all.length < 5 && !all.some((x) => x.url === s.url)) all.push(s); return all; };
+const isHibp = (s) => s.url.startsWith("https://haveibeenpwned.com/Breach/"); // this link is how that reader knows the attack is listed
 const FIELDS = ["org", "country", "date", "started", "started_kind", "status", "ai", "grp", "grp_status", "summary", "sources"];
 async function save(env, record, v, now) {
   const mine = await env.DB.prepare("SELECT * FROM incidents WHERE record = ?").bind(record).first();
   if (!mine) {
-    // An entry made from a headline: the feed's record knows more, so it takes that entry over and keeps its link and day.
-    const news = [...await sameAttack(env, v.org, v.country, v.date), ...await nearlySame(env, v.org, v.country, v.date, "AND origin = 'news'")].find((r) => r.origin === "news" && !r.record);
-    if (news) {
-      const sources = [...v.sources]; for (const s of JSON.parse(news.sources)) if (sources.length < 5 && !sources.some((x) => x.url === s.url)) sources.push(s);
-      const date = news.date < v.date ? news.date : v.date, started = v.started && v.started <= date ? v.started : "";
-      const row = [v.org, v.country, date, started, started ? v.startedKind : "", v.status, v.ai === "none" ? news.ai : v.ai, v.group, v.groupStatus, v.summary, JSON.stringify(sources)];
-      await env.DB.batch([env.DB.prepare(`UPDATE incidents SET ${FIELDS.map((f) => f + " = ?").join(", ")}, org_key = ?, origin = 'feed', record = ?, rev = rev + 1, changed = ? WHERE id = ?`).bind(...row, normalOrg(v.org), record, new Date(now).toISOString(), news.id), ...markDirty(env, news.date, date)]);
-      return "took over a headline";
+    // An entry made from a headline or from Have I Been Pwned: the feed's record knows more, so it takes that entry over
+    // and keeps its links and the earlier day.
+    const thin = [...await sameAttack(env, v.org, v.country, v.date), ...await nearlySame(env, v.org, v.country, v.date, "AND origin IN ('news', 'hibp')")].find((r) => r.origin === "hibp" || (r.origin === "news" && !r.record));
+    if (thin) {
+      const links = JSON.parse(thin.sources), sources = mergeSources(mergeSources(v.sources, links.filter(isHibp)), links);
+      const date = thin.date < v.date ? thin.date : v.date, started = [v.started, thin.started].find((d) => d && d <= date) || "";
+      const row = [v.org, v.country === "ZZ" ? thin.country : v.country, date, started, started ? v.startedKind || thin.started_kind : "", v.status, v.ai === "none" ? thin.ai : v.ai, v.group, v.groupStatus, v.summary, JSON.stringify(sources)];
+      await env.DB.batch([env.DB.prepare(`UPDATE incidents SET ${FIELDS.map((f) => f + " = ?").join(", ")}, org_key = ?, origin = 'feed', record = ?, gone = CASE gone WHEN 'person' THEN gone ELSE '' END, rev = rev + 1, changed = ? WHERE id = ?`).bind(...row, normalOrg(v.org), record, new Date(now).toISOString(), thin.id), ...markDirty(env, thin.date, date)]);
+      return "took over a thinner entry";
     }
     // Someone may have added the same attack by hand: keep their words, add the feed's links, don't list it twice.
     const twin = (await sameAttack(env, v.org, v.country, v.date)).find((r) => r.origin === "person" && !r.record);
     if (!twin) { await env.DB.batch(add(env, record.toLowerCase(), v, { origin: "feed", record, now })); return "added"; }
-    const sources = JSON.parse(twin.sources);
-    for (const s of v.sources) if (sources.length < 5 && !sources.some((x) => x.url === s.url)) sources.push(s);
+    const sources = mergeSources(JSON.parse(twin.sources), v.sources);
     const first = v.date < twin.date && v.date >= twin.started ? v.date : twin.date; // the earlier report wins
     await env.DB.batch([env.DB.prepare("UPDATE incidents SET record = ?, sources = ?, date = ?, rev = rev + 1, changed = ? WHERE id = ?").bind(record, JSON.stringify(sources), first, new Date(now).toISOString(), twin.id), ...markDirty(env, twin.date, first)]);
     return "joined";
   }
   if (mine.origin === "person" || mine.gone === "person") return "kept"; // a person's words and take-downs win
-  const next = [v.org, v.country, v.date, v.started, v.startedKind, v.status, v.ai, v.group, v.groupStatus, v.summary, JSON.stringify(v.sources)];
+  const next = [v.org, v.country, v.date, v.started, v.startedKind, v.status, v.ai, v.group, v.groupStatus, v.summary, JSON.stringify(mergeSources(v.sources, JSON.parse(mine.sources).filter(isHibp)))];
   if (!mine.gone && FIELDS.every((f, n) => mine[f] === next[n])) return "same";
   await env.DB.batch([
     env.DB.prepare(`UPDATE incidents SET ${FIELDS.map((f) => f + " = ?").join(", ")}, org_key = ?, gone = '', rev = rev + 1, changed = ? WHERE id = ?`).bind(...next, normalOrg(v.org), new Date(now).toISOString(), mine.id),
@@ -109,8 +112,9 @@ async function remove(env, record, now) {
 }
 
 /**
- * One run. Reads the feed's list of changes from where the last run stopped, a small page at a time, and moves on
- * only after a whole page is dealt with. Anything unexpected stops the run and leaves the calendar as it was.
+ * One run. Reads the feed's list of changes from where the last run stopped, a page at a time, and moves on only after
+ * a whole page is dealt with. The list alone settles most records; a page with more to look up than this run has
+ * requests left is asked for again, shorter. Anything unexpected stops the run and leaves the calendar as it was.
  */
 export async function readFeed(env, { fetcher = fetch, now = Date.now(), budget = +env.FEED_REQUESTS || 45 } = {}) {
   const base = env.FEED_URL, from = env.FEED_FROM;
@@ -118,21 +122,34 @@ export async function readFeed(env, { fetcher = fetch, now = Date.now(), budget 
   const state = await env.DB.prepare("SELECT * FROM feeds WHERE name = ?").bind(NAME).first();
   const tally = {}, count = (k) => { tally[k] = (tally[k] || 0) + 1; };
   let cursor = state.cursor, used = 0, more = true;
+  const leaves = (i) => i.state === "withdrawn" || !GOOD[i.confidence], old = (i) => i.disclosed && i.disclosed < from;
+  const list = async (limit) => {
+    const page = await getJson(fetcher, `${base}/changes?since=${encodeURIComponent(cursor)}&limit=${limit}`, env); used++;
+    if (!page || !Array.isArray(page.items) || page.items.some((i) => !ID.test(i?.id || ""))) throw new Error("The feed changed its shape.");
+    if (!CC_BY.test(page.license)) throw new Error("The feed changed its licence.");
+    if (page.items.length > limit) throw new Error("The feed sent more than was asked for.");
+    return page;
+  };
   try {
-    while (more && used + PAGE + 1 <= budget) {
-      const page = await getJson(fetcher, `${base}/changes?since=${encodeURIComponent(cursor)}&limit=${PAGE}`, env); used++;
-      if (!page || !Array.isArray(page.items) || page.items.some((i) => !ID.test(i?.id || ""))) throw new Error("The feed changed its shape.");
-      if (!CC_BY.test(page.license)) throw new Error("The feed changed its licence.");
-      if (page.items.length > PAGE) throw new Error("The feed sent more than was asked for.");
-      const leaving = page.items.filter((i) => i.state === "withdrawn" || !GOOD[i.confidence]).map((i) => i.id);
-      if (leaving.length) {
-        // A page that takes down most of what it touches looks like a fault there, not like corrections.
-        const { n } = await env.DB.prepare(`SELECT count(*) AS n FROM incidents WHERE origin = 'feed' AND gone = '' AND record IN (${leaving.map(() => "?").join(",")})`).bind(...leaving).first();
-        if (n > 10) throw new Error(`The feed withdrew ${n} entries at once.`);
+    while (more && used + 2 <= budget) {
+      let page = await list(PAGE);
+      const ask = page.items.flatMap((i, n) => leaves(i) || old(i) ? [] : [n]); // places of the records to look up
+      if (ask.length > budget - used) {
+        const room = budget - used - 1; if (room < 1) break;
+        page = await list(ask[room]); // everything before the first record that doesn't fit
+        if (page.items.filter((i) => !leaves(i) && !old(i)).length > room) break; // the list changed meanwhile
       }
+      const leaving = page.items.filter(leaves).map((i) => i.id), ours = new Set();
+      for (let n = 0; n < leaving.length; n += IDS) {
+        const some = leaving.slice(n, n + IDS);
+        const { results } = await env.DB.prepare(`SELECT record FROM incidents WHERE origin = 'feed' AND gone = '' AND record IN (${some.map(() => "?").join(",")})`).bind(...some).all();
+        for (const r of results) ours.add(r.record);
+      }
+      // A page that takes down most of what it touches looks like a fault there, not like corrections.
+      if (ours.size > 10) throw new Error(`The feed withdrew ${ours.size} entries at once.`);
       for (const item of page.items) {
-        if (leaving.includes(item.id)) { count(await remove(env, item.id, now) ? "removed" : "not published"); continue; }
-        if (item.disclosed && item.disclosed < from) { count("older than the calendar"); continue; }
+        if (leaves(item)) { count(ours.has(item.id) && await remove(env, item.id, now) ? "removed" : "not published"); continue; }
+        if (old(item)) { count("older than the calendar"); continue; }
         const record = await getJson(fetcher, `${base}/incidents/${item.id}`, env); used++;
         if (record && !CC_BY.test(record.license)) throw new Error("The feed changed its licence.");
         const { entry, skip } = record ? toEntry(record, now) : { skip: "missing" };
