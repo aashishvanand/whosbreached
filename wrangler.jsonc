@@ -18,7 +18,7 @@
   "vars": {
     "FEED_URL": "https://www.incidentdetails.com/api/v1",
     "FEED_FROM": "2026-12-01",   // the calendar starts here
-    "FEED_REQUESTS": "45",       // most requests to the feed in one run; the Workers free plan allows 50 in all
+    "FEED_REQUESTS": "100",      // most requests to the feed in one run; on the Workers free plan use 45, because it allows 50 in all
     "LOGO_STORE": "images"       // keeps logos in Cloudflare Images when the account has Images storage, and in KV when it doesn't
   },
   "observability": { "enabled": true }

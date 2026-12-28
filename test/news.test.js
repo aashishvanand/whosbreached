@@ -56,6 +56,9 @@ test("headlines: who was attacked, and whether it is plain enough to publish", (
     "Harrods latest retailer to be hit by cyber attack": "Harrods|ZZ|wait",
     "Australia's Department of Home Affairs hit by cyber attack affecting online services": "Department of Home Affairs|AU|wait",
     "Personal data of about 1.1 million people accessed in NHG Health breach": "NHG Health|ZZ|wait",
+    "Maybank cyberattack prompts branch queues in Singapore": "Maybank|SG|wait", "Maybank Singapore cyberattack: What customers need to know": "Maybank Singapore|SG|wait",
+    "Cyber incident at Maybank Singapore leads to unauthorised transfers": "Maybank Singapore|SG|wait", "Maybank Singapore cybersecurity incident affects 1,160 customers": "Maybank Singapore|SG|wait",
+    "Long wait at some Maybank branches after cyberattack led to unauthorised transfers": "-",
     "South Korea AI hack exposes 860,000 travellers' data": "-", "Cloudflare reports 3,000% jump in cyberattack response calls in December as AI hacking takes off": "-",
     "Tech provider for NHS England confirms data breach": "-", "Space Agency Confirms Breach - Hackers Claim 200 GB of Data Stolen": "-",
     "Anthropic discloses fourth AI hacking incident missed in earlier review": "-", "Singapore healthcare data breach impacts 1.1 million people": "-",
@@ -87,6 +90,10 @@ test("the feed's fuller record takes over a headline's entry and keeps its link 
   await save(env, [record({ victim: { name: "KFC Holdings Japan", countries: ["JP"] }, dates: { disclosed: "2026-12-25" } })]);
   const [r, ...more] = await rows(env); assert.equal(more.length, 0);
   assert.deepEqual([r.org, r.origin, r.date, !!r.record, JSON.parse(r.sources).length], ["KFC Holdings Japan", "feed", "2026-12-24", true, 2]);
+});
+test("follow-up stories wait for a reviewer, even from two outlets", async () => {
+  const env = testEnv(); await run(env, web({ [BC]: rss([["Carhartt cyberattack led to weeks of delays", bc("b")]]), [TR]: rss([["Carhartt cyberattack: What customers need to know", tr("c")]]) }));
+  assert.deepEqual([(await rows(env)).length, (await queue(env)).length], [0, 1]);
 });
 test("GDELT: headlines of outlets with no feed, and only from their own addresses", async () => {
   const env = testEnv(), w = web({}, { last: "20261227110000", "20261227110000": gkg([["bbc.co.uk", "https://www.bbc.co.uk/news/1", "Harrods confirms cyber-attack &amp; shuts sites - BBC News"], ["bbc.co.uk", "https://evil.example.net/", "Fake Co confirms cyber-attack"], ["dailynews.xyz", "https://dailynews.xyz/1", "Other Co confirms data breach"]]) });
@@ -121,4 +128,10 @@ test("an outlet that starts paused isn't read, and a removed one stays away", as
   const env = testEnv(), w = web({}); await readNews(env, { fetcher: w.fetcher, now: NOW }); assert.ok(!w.asked.includes(BC) && w.asked.includes(TR));
   await env.DB.prepare("DELETE FROM outlets WHERE name = 'The Record'").run(); await readNews(env, { fetcher: w.fetcher, now: NOW });
   assert.equal(await env.DB.prepare("SELECT 1 FROM outlets WHERE name = 'The Record'").first(), null);
+});
+test("outlets added in a later batch reach a site that is already running, once", async () => {
+  const env = testEnv(), names = async () => (await env.DB.prepare("SELECT name FROM outlets").all()).results.map((o) => o.name), list = JSON.parse(fs.readFileSync(new URL("../data/outlets.json", import.meta.url)));
+  await env.DB.prepare("INSERT INTO feeds (name) VALUES ('outlets')").run(); // as it was after the first batch
+  await firstOutlets(env); assert.deepEqual((await names()).sort(), list.filter((o) => o.batch === 2).map((o) => o.name).sort());
+  await env.DB.prepare("DELETE FROM outlets WHERE name = 'AsiaOne'").run(); await firstOutlets(env); assert.ok(!(await names()).includes("AsiaOne"));
 });

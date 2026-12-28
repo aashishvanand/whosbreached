@@ -94,15 +94,16 @@ function draw() {
   $("next").disabled = month >= today.slice(0, 7);
   drawLink();
   const byDay = Map.groupBy ? Map.groupBy(inMonth, (i) => i.date) : inMonth.reduce((m, i) => m.set(i.date, [...(m.get(i.date) || []), i]), new Map());
+  const busiest = Math.max(8, ...[...byDay.values()].map((l) => l.length)), level = (n) => Math.ceil(4 * n / busiest); // four shades, and a quiet month stays pale
   const first = new Date(month + "-01T00:00:00Z"), blank = (first.getUTCDay() + 6) % 7;
   const length = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
   const focus = document.activeElement?.dataset?.day;
   $("grid").replaceChildren(...Array.from({ length: blank }, () => el("span", { class: "day" })), ...Array.from({ length }, (_, n) => {
     const d = `${month}-${pad(n + 1)}`, list = (byDay.get(d) || []).slice().sort((a, b) => rank(b) - rank(a)), mark = d === today ? " today" : "";
-    if (!list.length) return el("div", { class: "day" + mark }, el("span", { class: "n" }, String(n + 1)));
+    if (!list.length) return el("div", { class: "day" + mark + (d > today ? " ahead" : "") }, el("span", { class: "n" }, String(n + 1)));
     const most = 4, tiles = list.length > most ? most - 1 : list.length;
-    return el("button", { type: "button", class: "day" + mark, "data-day": d, "aria-pressed": String(d === chosen),
-      "aria-label": `${dayName(d)}: ${list.slice(0, 5).map((i) => i.org).join(", ")}${list.length > 5 ? ` and ${list.length - 5} more` : ""}`, onclick: () => pickDay(d === chosen ? null : d) },
+    return el("button", { type: "button", class: `day l${level(list.length)}${mark}`, "data-day": d, "aria-pressed": String(d === chosen),
+      "aria-label": `${dayName(d)}, ${plural(list.length, "attack")}: ${list.slice(0, 5).map((i) => i.org).join(", ")}${list.length > 5 ? ` and ${list.length - 5} more` : ""}`, onclick: () => pickDay(d === chosen ? null : d) },
       el("span", { class: "n" }, String(n + 1)),
       el("span", { class: "tiles" }, list.slice(0, tiles).map(logo),
         list.length > tiles && el("span", { class: "more large" }, `+${list.length - tiles}`),
@@ -115,14 +116,16 @@ function draw() {
   $("whole").hidden = !chosen;
   if (shown.length) {
     const rest = shown.length - room;
-    return $("list").replaceChildren(...shown.slice(0, room).map(item), ...(rest > 0 ? [el("button", { type: "button", class: "more-items", onclick: more }, `Show ${Math.min(rest, PER_PAGE)} more of ${rest}`)] : []));
+    const rows = shown.slice(0, room).flatMap((i, n, list) => [!chosen && i.date !== list[n - 1]?.date && el("h3", { class: "day-name" }, dayName(i.date), el("span", {}, plural(byDay.get(i.date).length, "attack"))), item(i)]).filter(Boolean);
+    return $("list").replaceChildren(...rows, rest > 0 ? el("button", { type: "button", class: "more-items", onclick: more }, `Show ${Math.min(rest, PER_PAGE)} more of ${rest}`) : missing());
   }
   const other = filtered ? null : Object.keys(index.months).filter((m) => m !== month).sort().pop();
   $("list").replaceChildren(el("div", { class: "empty" },
     el("p", {}, filtered ? "No attack matches these filters this month." : chosen ? "No attack was reported on this day." : "No attack has been added for this month."),
-    other ? el("button", { type: "button", onclick: () => go(other) }, `Go to ${monthName(other)}`) : filtered ? el("p", {}, "Try another month.") : el("a", { href: "#suggest" }, "Suggest one")));
+    other && el("button", { type: "button", onclick: () => go(other) }, `Go to ${monthName(other)}`), filtered && el("p", {}, "Try another month or clear the filters."), missing()));
 }
-function more() { const at = room; room += PER_PAGE; draw(); $("list").children[at]?.querySelector("a")?.focus({ preventScroll: true }); }
+const missing = () => el("p", { class: "missing" }, "Is one missing? ", el("a", { href: "#suggest" }, "Report a missing attack"));
+function more() { const at = room; room += PER_PAGE; draw(); $("list").querySelectorAll(".item")[at]?.querySelector("a")?.focus({ preventScroll: true }); }
 
 /** The subscription follows the country and cause picked in the filters. */
 function drawLink() {
@@ -142,14 +145,13 @@ function causes(i) {
   if (i.ai === "confirmed") tags.push(["hot", "AI used"]);
   if (i.ai === "claimed") tags.push(["warm", "AI reported"]);
   if (i.group) tags.push(i.groupStatus === "confirmed" ? ["who", i.group] : ["open", `Claimed by ${i.group}`]);
-  if (!tags.length) tags.push(["open", "Cause not known yet"]);
   return tags;
 }
 function item(i) {
   const node = el("article", { class: "item" }, logo(i),
-    el("h3", {}, i.org),
-    el("p", { class: "where" }, `${country(i.country)} · Reported ${dayName(i.date)}${i.started && i.started !== i.date ? `, ${WHEN[i.startedKind] || "attacked"} ${dayName(i.started, i.started.slice(0, 4) !== i.date.slice(0, 4))}` : ""}`),
-    el("div", { class: "tags" }, causes(i).map(([c, t]) => el("span", { class: c }, t)), el("span", {}, SURE[i.status])),
+    el("h4", {}, i.org),
+    el("p", { class: "where" }, `${country(i.country)}${i.started && i.started !== i.date ? `, ${WHEN[i.startedKind] || "attacked"} ${dayName(i.started, i.started.slice(0, 4) !== i.date.slice(0, 4))}` : ""}`),
+    el("div", { class: "tags" }, el("span", { class: "sure " + i.status }, SURE[i.status]), causes(i).map(([c, t]) => el("span", { class: c }, t))),
     el("p", {}, i.summary),
     el("div", { class: "read" }, (i.sources || []).map((s) => {
       const href = publicUrl(s.url);
@@ -244,7 +246,7 @@ function drawQueue() {
   $("queue").hidden = !reviewer;
   $("outlets").hidden = !reviewer || !store.outlets;
   $("r-lead").textContent = !reviewer ? (store.needsKey ? "Only reviewers can open the queue." : "Only this page's owner can review.")
-    : feedNote() + (queue.length ? `${plural(queue.length, "suggestion")} waiting. Nothing here is public.` : "No suggestion is waiting.");
+    : feedNote() + (queue.length ? `${plural(queue.length, "report")} waiting. Nothing here is public.` : "No report is waiting.");
   for (const [id, node] of jobs) if (!queue.some((s) => s.id === id)) { node.remove(); jobs.delete(id); }
   for (const s of queue) if (!jobs.has(s.id)) { const node = job(s); jobs.set(s.id, node); $("queue").append(node); }
 }

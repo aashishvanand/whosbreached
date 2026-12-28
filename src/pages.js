@@ -25,7 +25,7 @@ export async function page(request, env, code = "") {
   const latest = [...new Set(list.map((i) => i.org))].slice(0, 3).join(", ");
   const about = list.length ? `${many(list.length)} reported${where} in the last ${DAYS} days, with the cause, how certain it is and the news. Latest: ${latest}.` : `Cyber attacks on companies and public bodies${where}, day by day, with the cause and the news.`;
   const address = `${site}/${code.toLowerCase()}`;
-  const item = (i) => `<article class="item"><h3>${html(i.org)}</h3><p class="where">${html(countryName(i.country))} · Reported ${longDay(i.date)}</p><p>Cause: ${html(cause(i))}. ${html(SURE[i.status])}.</p><p>${html(i.summary)}</p><div class="read">${i.sources.map((s) => `<a href="${html(s.url)}" rel="noopener noreferrer nofollow ugc">Read at ${html(s.name)}</a>`).join("")}</div></article>`;
+  const item = (i) => `<article class="item"><h4>${html(i.org)}</h4><p class="where">${html(countryName(i.country))} · Reported ${longDay(i.date)}</p><p>Cause: ${html(cause(i))}. ${html(SURE[i.status])}.</p><p>${html(i.summary)}</p><div class="read">${i.sources.map((s) => `<a href="${html(s.url)}" rel="noopener noreferrer nofollow ugc">Read at ${html(s.name)}</a>`).join("")}</div></article>`;
   const tag = (name, value, key = "property") => `<meta ${key}="${name}" content="${html(value)}">`;
   const set = (value, name = "content") => ({ element: (e) => { e.setAttribute(name, value); } });
   const asset = await env.ASSETS.fetch(new Request(new URL("/", request.url), { headers: { accept: "text/html" } }));

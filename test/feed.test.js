@@ -80,6 +80,11 @@ test("a page that takes down many entries at once is not believed", async () => 
   feed.records.push(...list.map((r) => ({ ...r, state: "withdrawn" })));
   assert.match((await run(env, feed)).error, /withdrew 15/); assert.equal((await month(env)).length, 15);
 });
+test("a long run of attacker claims is passed in one go, without looking each one up", async () => {
+  const claims = Array.from({ length: 450 }, (_, n) => record({ victim: { name: `Claimed ${n}` }, classification: { confidence: "claimed" } })), env = testEnv();
+  const { feed, tally, more } = await save(env, [...claims, record({ victim: { name: "Real Co" } })]);
+  assert.deepEqual([tally, more, feed.asked.length], [{ "not published": 450, added: 1 }, false, 4]);
+});
 test("one run stays inside its number of requests and the next goes on from there", async () => {
   const env = testEnv(), { feed, more } = await save(env, Array.from({ length: 70 }, (_, n) => record({ victim: { name: `Firm ${n} Ltd` } })));
   assert.ok(more && feed.asked.length <= 45, String(feed.asked.length));

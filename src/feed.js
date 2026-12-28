@@ -3,7 +3,7 @@ import { checkIncident, normalOrg, publicUrl, text, day, latestDay, COUNTRIES } 
 import { usedAI } from "./ai.js";
 import { add, markDirty, nearlySame, sameAttack } from "./entries.js";
 
-const NAME = "incident-details", PAGE = 20;
+const NAME = "incident-details", PAGE = 200, IDS = 90; // D1 takes at most 100 values in one query
 const CC_BY = /^CC[- ]BY[- ]4\.0\b/i;
 const ID = /^INC-\d{4}-\d{1,7}$/;
 const GOOD = { confirmed: "confirmed", reported: "reported", disputed: "denied" }; // "claimed" means only the attacker says so: never published by itself
@@ -109,8 +109,9 @@ async function remove(env, record, now) {
 }
 
 /**
- * One run. Reads the feed's list of changes from where the last run stopped, a small page at a time, and moves on
- * only after a whole page is dealt with. Anything unexpected stops the run and leaves the calendar as it was.
+ * One run. Reads the feed's list of changes from where the last run stopped, a page at a time, and moves on only after
+ * a whole page is dealt with. The list alone settles most records; a page with more to look up than this run has
+ * requests left is asked for again, shorter. Anything unexpected stops the run and leaves the calendar as it was.
  */
 export async function readFeed(env, { fetcher = fetch, now = Date.now(), budget = +env.FEED_REQUESTS || 45 } = {}) {
   const base = env.FEED_URL, from = env.FEED_FROM;
@@ -118,21 +119,34 @@ export async function readFeed(env, { fetcher = fetch, now = Date.now(), budget 
   const state = await env.DB.prepare("SELECT * FROM feeds WHERE name = ?").bind(NAME).first();
   const tally = {}, count = (k) => { tally[k] = (tally[k] || 0) + 1; };
   let cursor = state.cursor, used = 0, more = true;
+  const leaves = (i) => i.state === "withdrawn" || !GOOD[i.confidence], old = (i) => i.disclosed && i.disclosed < from;
+  const list = async (limit) => {
+    const page = await getJson(fetcher, `${base}/changes?since=${encodeURIComponent(cursor)}&limit=${limit}`, env); used++;
+    if (!page || !Array.isArray(page.items) || page.items.some((i) => !ID.test(i?.id || ""))) throw new Error("The feed changed its shape.");
+    if (!CC_BY.test(page.license)) throw new Error("The feed changed its licence.");
+    if (page.items.length > limit) throw new Error("The feed sent more than was asked for.");
+    return page;
+  };
   try {
-    while (more && used + PAGE + 1 <= budget) {
-      const page = await getJson(fetcher, `${base}/changes?since=${encodeURIComponent(cursor)}&limit=${PAGE}`, env); used++;
-      if (!page || !Array.isArray(page.items) || page.items.some((i) => !ID.test(i?.id || ""))) throw new Error("The feed changed its shape.");
-      if (!CC_BY.test(page.license)) throw new Error("The feed changed its licence.");
-      if (page.items.length > PAGE) throw new Error("The feed sent more than was asked for.");
-      const leaving = page.items.filter((i) => i.state === "withdrawn" || !GOOD[i.confidence]).map((i) => i.id);
-      if (leaving.length) {
-        // A page that takes down most of what it touches looks like a fault there, not like corrections.
-        const { n } = await env.DB.prepare(`SELECT count(*) AS n FROM incidents WHERE origin = 'feed' AND gone = '' AND record IN (${leaving.map(() => "?").join(",")})`).bind(...leaving).first();
-        if (n > 10) throw new Error(`The feed withdrew ${n} entries at once.`);
+    while (more && used + 2 <= budget) {
+      let page = await list(PAGE);
+      const ask = page.items.flatMap((i, n) => leaves(i) || old(i) ? [] : [n]); // places of the records to look up
+      if (ask.length > budget - used) {
+        const room = budget - used - 1; if (room < 1) break;
+        page = await list(ask[room]); // everything before the first record that doesn't fit
+        if (page.items.filter((i) => !leaves(i) && !old(i)).length > room) break; // the list changed meanwhile
       }
+      const leaving = page.items.filter(leaves).map((i) => i.id), ours = new Set();
+      for (let n = 0; n < leaving.length; n += IDS) {
+        const some = leaving.slice(n, n + IDS);
+        const { results } = await env.DB.prepare(`SELECT record FROM incidents WHERE origin = 'feed' AND gone = '' AND record IN (${some.map(() => "?").join(",")})`).bind(...some).all();
+        for (const r of results) ours.add(r.record);
+      }
+      // A page that takes down most of what it touches looks like a fault there, not like corrections.
+      if (ours.size > 10) throw new Error(`The feed withdrew ${ours.size} entries at once.`);
       for (const item of page.items) {
-        if (leaving.includes(item.id)) { count(await remove(env, item.id, now) ? "removed" : "not published"); continue; }
-        if (item.disclosed && item.disclosed < from) { count("older than the calendar"); continue; }
+        if (leaves(item)) { count(ours.has(item.id) && await remove(env, item.id, now) ? "removed" : "not published"); continue; }
+        if (old(item)) { count("older than the calendar"); continue; }
         const record = await getJson(fetcher, `${base}/incidents/${item.id}`, env); used++;
         if (record && !CC_BY.test(record.license)) throw new Error("The feed changed its licence.");
         const { entry, skip } = record ? toEntry(record, now) : { skip: "missing" };
