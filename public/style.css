@@ -17,6 +17,7 @@ nav{display:flex;flex-wrap:wrap;gap:0 20px}
 nav a{padding-block:10px;text-decoration:none;font-weight:500;border-bottom:3px solid transparent}
 .top nav{margin-inline-start:auto}
 #theme{display:grid;place-items:center;width:44px;padding:0;border-color:transparent;background:none}
+:root:not(.js) #theme{display:none}
 #theme:hover{border-color:currentColor}
 #theme svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 #theme .sun,:root[data-theme=dark] #theme .moon{display:none}:root[data-theme=dark] #theme .sun{display:block}
