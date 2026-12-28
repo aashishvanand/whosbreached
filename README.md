@@ -47,7 +47,7 @@ Review is at `/#review`, with that key. For Turnstile, add Cloudflare's publishe
 
 ## Put it online
 
-1. In Cloudflare, open Workers & Pages, choose Create, and import this repository. If the build stops because it may not create the database, open My Profile, API Tokens, and add **Account, D1, Edit** to the Workers Builds token. Then delete the empty KV store `whosbreached-data` that the stopped build left behind, and retry. The first deploy makes the KV store and the database, connects the domains named in `wrangler.jsonc` and starts the schedule. To use your own domain, change `routes` and `public/site.js`.
+1. In Cloudflare, open Workers & Pages, choose Create, and import this repository. Keep the name `whosbreached`. The KV store and the database already exist, and `wrangler.jsonc` holds their ids. The deploy connects the domains named there and starts the schedule, and the Worker makes its own tables the first time it runs. In another account, first run `npx wrangler kv namespace create whosbreached-data` and `npx wrangler d1 create whosbreached`, put the two new ids in `wrangler.jsonc`, and change `routes` and `public/site.js` to your own domain.
 2. Add three secrets to the Worker, each as the type Secret (a deploy wipes plain Text ones): `REVIEWER_KEY` (24 random characters or more), `TURNSTILE_SITEKEY` and `TURNSTILE_SECRET`.
 3. Wait for the first update, up to 15 minutes. The first fill takes several hours, because each run asks the feed for a few entries at a time.
 

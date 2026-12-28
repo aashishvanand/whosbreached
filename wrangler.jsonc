@@ -1,5 +1,5 @@
 {
-  // The bindings have no ids on purpose: the first deploy makes the KV store and the database, and later deploys find them again.
+  // The ids below name the KV store and the database in the owner's Cloudflare account. They are not secrets. In another account, use your own.
   "name": "whosbreached",
   "main": "src/index.js",
   "compatibility_date": "2026-12-01",
@@ -11,8 +11,8 @@
     { "pattern": "whosbreached.app", "custom_domain": true }
   ],
   "triggers": { "crons": ["*/15 * * * *"] },
-  "kv_namespaces": [{ "binding": "DATA" }],                                 // what visitors read: months and logos
-  "d1_databases": [{ "binding": "DB", "database_name": "whosbreached" }], // what the site works with: entries, suggestions, the feed's place
+  "kv_namespaces": [{ "binding": "DATA", "id": "fc9e375a08c14c0092679750419c7d51" }], // what visitors read: months and logos
+  "d1_databases": [{ "binding": "DB", "database_name": "whosbreached", "database_id": "e1964ac7-94c2-4df4-a40c-fd27fab7f541" }], // what the site works with: entries, suggestions, the feed's place
   "images": { "binding": "IMAGES" },
   "ratelimits": [{ "name": "API_LIMIT", "namespace_id": "1001", "simple": { "limit": 60, "period": 60 } }], // the open API and /mcp, per visitor
   "vars": {
