@@ -99,12 +99,32 @@
   </form>
 </main>
 
+<main id="fix-page" hidden>
+  <section class="lead"><div class="wrap">
+    <h1>Report a mistake</h1>
+    <p>Is an entry wrong or out of date, or does your organisation dispute it? Tell us what is wrong. A reviewer reads your report, then corrects the entry, takes it down or leaves it. Your report isn't shown on the site.</p>
+  </div></section>
+  <form id="fix" class="wrap" novalidate>
+    <p id="c-entry"></p>
+    <label for="c-problem">What is wrong?<select id="c-problem" name="problem"></select></label>
+    <label for="c-about">What is right, in a few sentences<textarea id="c-about" name="about" maxlength="1000" rows="5"></textarea></label>
+    <label for="c-proof">A page that shows it, such as your own statement (optional)<input id="c-proof" name="proof" type="url" inputmode="url" placeholder="https://" maxlength="600" autocomplete="off"></label>
+    <label class="tick" for="c-ours"><input id="c-ours" name="ours" type="checkbox"><span>I work for this organisation</span></label>
+    <label for="c-email">Your email, if we may ask you about it (optional)<input id="c-email" name="email" type="email" maxlength="200" autocomplete="email"><small>Only the reviewer sees it. It is deleted together with your report once that is settled.</small></label>
+    <label class="trap" for="c-website" aria-hidden="true">Leave this empty<input id="c-website" name="website" tabindex="-1" autocomplete="off"></label>
+    <div id="fix-turnstile"></div>
+    <p id="c-note" role="status"></p>
+    <button id="c-send" class="go">Send for review</button>
+  </form>
+</main>
+
 <footer><div class="wrap">
   <p id="fresh-note"></p>
   <p id="foot-note"></p>
   <details><summary>About this data and its sources</summary>
     <p><b>How sure is it?</b> "Confirmed" means the organisation or an authority said so. "Data verified" means Have I Been Pwned checked that the stolen data is real, whether or not the organisation has said anything. "Not confirmed" means credible news has it and the organisation hasn't said so. A hacking group's name shows as "claimed" until an authority, the organisation or a security firm says it was them.</p>
     <p>Many entries come from <a href="https://www.incidentdetails.com" target="_blank" rel="noopener noreferrer">Incident Details</a> by CE Cyber Experts, used under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>. We shorten the text, and we leave out attacks that only the attacker talks about. Large data breaches back to 2013 come from <a href="https://haveibeenpwned.com" target="_blank" rel="noopener noreferrer">Have I Been Pwned</a> by Troy Hunt, under the same licence and also shortened. New attacks also come from the headlines of trusted news outlets, some of them found through <a href="https://www.gdeltproject.org" target="_blank" rel="noopener noreferrer">the GDELT Project</a>. Logos load from Wikimedia Commons (public domain files only) and Have I Been Pwned, so your browser asks those sites for them. Some are our own copies.</p>
+    <p><b>Is something wrong?</b> Every entry has a link, "Report a mistake", for readers and for the organisation itself. A reviewer reads each report.</p>
     <p>Company names and logos belong to their owners and only show who was attacked.</p>
   </details>
   <details id="browse"><summary>Browse by country or month</summary><div id="browse-links"></div></details>

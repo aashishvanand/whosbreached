@@ -1,6 +1,6 @@
 // What a reviewer can do. Every write goes to the database and marks the month, and the site's next update, within 15
 // minutes, shows it. Nothing here can be reached from the web.
-import { checkIncident, text } from "../public/validate.js";
+import { checkIncident, normalOrg, text } from "../public/validate.js";
 import { add, markDirty, nearlySame, sameAttack } from "../src/entries.js";
 import { copyLogo, placeLogo } from "../src/logo.js";
 import { checkOutlet } from "../src/news.js";
@@ -10,9 +10,9 @@ const all = async (env, sql, ...args) => (await env.DB.prepare(sql).bind(...args
 
 /** How the updates are doing, and what waits. */
 export async function overview(env) {
-  const [row] = await all(env, `SELECT (SELECT json_group_array(json_object('name', name, 'ok_at', ok_at, 'error', error)) FROM feeds WHERE name != 'outlets') AS feeds,
+  const [row] = await all(env, `SELECT (SELECT json_group_array(json_object('name', name, 'ok_at', ok_at, 'error', error)) FROM feeds WHERE name NOT IN ('outlets', 'incident-details-again')) AS feeds,
     (SELECT json_group_array(json_object('name', name, 'error', error)) FROM outlets WHERE active = 1 AND error != '') AS broken,
-    (SELECT json_group_array(json_object('id', id, 'at', at, 'body', body)) FROM (SELECT * FROM suggestions WHERE json_extract(body, '$.no') IS NULL ORDER BY id LIKE 'n-%', at LIMIT 200)) AS waiting`);
+    (SELECT json_group_array(json_object('id', id, 'at', at, 'body', body)) FROM (SELECT * FROM suggestions WHERE json_extract(body, '$.no') IS NULL ORDER BY id LIKE 'n-%', id NOT LIKE 'c-%', at LIMIT 200)) AS waiting`);
   return { feeds: JSON.parse(row.feeds), broken: JSON.parse(row.broken), waiting: JSON.parse(row.waiting).map((w) => ({ ...JSON.parse(w.body), id: w.id, at: w.at })) };
 }
 /** Entries that may be the same attack, the taken-down ones too. */
@@ -36,6 +36,20 @@ export async function publish(env, input, { from = null, logo = "", now = Date.n
   const id = from || crypto.randomUUID();
   await env.DB.batch([...add(env, id, value, { origin: "person", logo, now }), ...(from ? [env.DB.prepare("DELETE FROM suggestions WHERE id = ?").bind(from)] : [])]);
   return { id, value };
+}
+/** One entry that shows on the site, in the form that `correct` takes back. */
+export async function entry(env, id) {
+  const r = await env.DB.prepare("SELECT * FROM incidents WHERE id = ? AND gone = ''").bind(id).first();
+  return r && { id: r.id, org: r.org, country: r.country, date: r.date, started: r.started, startedKind: r.started_kind, status: r.status, ai: r.ai, group: r.grp, groupStatus: r.grp_status, summary: r.summary, sources: JSON.parse(r.sources), logo: r.logo };
+}
+/** Rewrites an entry. From then on it counts as written by hand, so no source changes it back. `from` is the report it settles. */
+export async function correct(env, was, input, { from = null, now = Date.now() } = {}) {
+  const { value: v, errors } = checkIncident(input, now);
+  if (errors) return { errors };
+  await env.DB.batch([env.DB.prepare("UPDATE incidents SET org = ?, org_key = ?, country = ?, date = ?, started = ?, started_kind = ?, status = ?, ai = ?, grp = ?, grp_status = ?, summary = ?, sources = ?, origin = 'person', rev = rev + 1, changed = ? WHERE id = ? AND gone = ''")
+    .bind(v.org, normalOrg(v.org), v.country, v.date, v.started, v.startedKind, v.status, v.ai, v.group, v.groupStatus, v.summary, JSON.stringify(v.sources), new Date(now).toISOString(), was.id),
+  ...markDirty(env, was.date, v.date), ...(from ? [env.DB.prepare("DELETE FROM suggestions WHERE id = ?").bind(from)] : [])]);
+  return { value: v };
 }
 /** Turns a report down. A headline is remembered for a while, so the next outlet's story doesn't bring it back. */
 export const reject = (env, id) => (id.startsWith("n-") ? env.DB.prepare("UPDATE suggestions SET body = json_set(body, '$.no', 1) WHERE id = ?") : env.DB.prepare("DELETE FROM suggestions WHERE id = ?")).bind(id).run();

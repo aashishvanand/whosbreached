@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFeed, shorten, toEntry } from "../src/feed.js";
 import { usedAI } from "../src/ai.js";
 import { firstEntries, publish } from "../src/entries.js";
-import { testEnv, record } from "./help/env.js";
+import { testEnv, testFeed, record } from "./help/env.js";
 import { NOW, save } from "./help/feed.js";
 
 const rows = async (env, where = "1") => (await env.DB.prepare(`SELECT * FROM incidents WHERE ${where} ORDER BY id`).all()).results;
@@ -98,4 +98,54 @@ test("one run stays inside its number of requests and the next goes on from ther
   const env = testEnv(), { feed, more } = await save(env, Array.from({ length: 70 }, (_, n) => record({ victim: { name: `Firm ${n} Ltd` } })));
   assert.ok(more && feed.asked.length <= 45, String(feed.asked.length));
   while ((await run(env, feed)).more); assert.equal((await rows(env)).length, 70);
+});
+const org = (o) => ({ license: "x", ...o }), files = "https://files.example.org/main";
+/** The test feed, with the files that hold each organisation's home country beside it. */
+const withFiles = (feed, orgs) => async (address) => address.startsWith(files) ? (typeof orgs === "function" ? orgs() : orgs[address.split("/").pop()] ? Response.json(orgs[address.split("/").pop()]) : new Response("", { status: 404 })) : feed.fetcher(address);
+
+test("a confirmed attack shows what the organisation said, not only the group's claim", () => {
+  const filler = " The listing named " + "contracts, audits, reports and staff files, ".repeat(9) + "among others.";
+  const r = record({ victim: { name: "Kenya Airways", countries: ["KE"] }, title: "Kenya Airways contains intrusion after Everest claims data theft", summary: `Kenya Airways was named on the Everest data-leak site on 10 December 2026, the group claiming 244 GB of files.${filler} The airline has not confirmed the figure. On 11 December the airline said it had detected and contained unauthorised activity at 5:28 a.m. EAT on an internal platform.` });
+  const said = toEntry(r, NOW).entry.summary;
+  assert.equal(said, "Kenya Airways contains intrusion after Everest claims data theft. On 11 December the airline said it had detected and contained unauthorised activity at 5:28 a.m. EAT on an internal platform.");
+  assert.match(toEntry({ ...r, classification: { ...r.classification, confidence: "reported" } }, NOW).entry.summary, /^Kenya Airways was named on the Everest/, "the label says that it isn't confirmed, so the claim may lead");
+  const denied = toEntry(record({ victim: { name: "State Bank" }, title: "State Bank denies breach", classification: { confidence: "disputed" }, summary: `A forum user claimed to hold State Bank files.${filler} State Bank said it investigated and found no evidence of a breach.` }), NOW).entry;
+  assert.equal(denied.status, "denied"); assert.match(denied.summary, /found no evidence of a breach\.$/);
+});
+test("an attack on several countries stands under the organisation's own", async () => {
+  const at = async (countries, orgs, id = "ORG-51667") => { const env = testEnv({ FEED_FILES: files }), feed = testFeed([record({ victim: { id, name: "HelloFresh", countries } })]); const r = await readFeed(env, { fetcher: withFiles(feed, orgs), now: NOW }); assert.equal(r.error, undefined); return (await rows(env))[0].country; };
+  const german = { "ORG-51667.json": org({ id: "ORG-51667", country: "DE" }) };
+  assert.equal(await at(["CA", "FR"], german), "DE"); assert.equal(await at(["CA", "FR"], {}), "CA"); assert.equal(await at(["CA", "FR"], german, "../../x"), "CA"); assert.equal(await at(["CA"], german), "CA", "one country needs no second question");
+  const many = ["NO", "FI", "NL", "DK", "CH", "BE"]; assert.equal(await at(many, { "ORG-51667.json": org({ id: "ORG-51667", country: "NO" }) }), "ZZ");
+  assert.equal(await at(many, { "ORG-51667.json": org({ id: "ORG-51667", country: "NO", registry: [{ country: "SE", status: "accepted" }, { country: "FI", status: "pending" }] }) }), "SE");
+  const branch = { "ORG-51667.json": org({ id: "ORG-51667", country: "TW", registry: [{ country: "US", status: "accepted" }] }) }; assert.equal(await at(["TW", "US"], branch), "TW", "a register often names a branch");
+});
+test("a front page gives way to a link that tells of the attack, and an entry that was taken over keeps its news", async () => {
+  const env = testEnv(), front = ["https://acme.example.com/", "https://haveibeenpwned.com/PwnedWebsites"], r = record({ victim: { name: "Acme" }, references: front }), news = "https://news.example.com/acme", page = "https://haveibeenpwned.com/Breach/Acme";
+  assert.deepEqual(toEntry(r, NOW).entry.sources.map((s) => s.url), front, "better than none"); assert.deepEqual(toEntry({ ...r, references: [...front, news] }, NOW).entry.sources.map((s) => s.url), [news]);
+  await env.DB.prepare("INSERT INTO incidents (id, org, org_key, country, date, status, ai, grp_status, summary, sources, origin, record, changed) VALUES ('hibp-acme', 'Acme', 'acme', 'SG', '2026-12-05', 'verified', 'none', 'none', 'Acme was attacked.', ?, 'hibp', 'HIBP-Acme', '2026-12-06')").bind(JSON.stringify([{ url: news, name: "News" }, { url: page, name: "Have I Been Pwned" }])).run();
+  const { feed } = await save(env, [r]), links = async () => JSON.parse((await rows(env))[0].sources).map((s) => s.url).sort(); assert.equal((await rows(env)).length, 1); assert.deepEqual(await links(), [page, news].sort());
+  feed.records.push({ ...r, summary: "Acme said on 5 December 2026 that attackers copied its customer data, and gave more detail." }); await run(env, feed); assert.match((await rows(env))[0].summary, /more detail/); assert.deepEqual(await links(), [page, news].sort());
+});
+test("entries read by older rules are looked at once more, and nothing else happens to them", async () => {
+  const env = testEnv({ FEED_FILES: files }), list = [record({ victim: { id: "ORG-51667", name: "HelloFresh", countries: ["CA", "FR"] } }), ...Array.from({ length: 60 }, (_, n) => record({ victim: { name: `Firm ${n} Ltd` } })), record({ victim: { name: "Hidden Co" } }), record({ victim: { name: "Vague Co" } })];
+  const { feed } = await save(env, list), orgs = { "ORG-51667.json": { id: "ORG-51667", country: "DE" } }, go = (o = orgs) => readFeed(env, { fetcher: withFiles(feed, o), now: NOW });
+  while ((await go({})).more); assert.equal((await rows(env, "org = 'HelloFresh'"))[0].country, "CA"); assert.equal((await go()).tally["looked at again"], undefined, "a new site has read everything by today's rules");
+  await env.DB.prepare("DELETE FROM feeds WHERE name = 'incident-details-again'").run(); await env.DB.prepare("UPDATE incidents SET gone = 'person' WHERE org = 'Hidden Co'").run();
+  feed.records.at(-1).classification.confidence = "claimed"; // the list of changes takes this one down, not the second look
+  const down = await go(() => new Response("", { status: 429 })); assert.equal(down.error, undefined); assert.equal((await rows(env, "org = 'HelloFresh'"))[0].country, "CA", "no answer about the home country changes nothing");
+  await env.DB.prepare("DELETE FROM feeds WHERE name = 'incident-details-again'").run(); feed.asked.length = 0;
+  let runs = 0, seen = 0; for (let r; runs < 9; runs++) { r = await go(); assert.ok(feed.asked.length <= 45 * (runs + 1)); if (!Object.keys(r.tally).length) break; seen += (r.tally["looked at again"] || 0) + (r.tally.corrected || 0); }
+  assert.equal(runs, 2); assert.equal(seen, 61); assert.deepEqual((await rows(env, "rev > 0")).map((r) => [r.org, r.country]), [["HelloFresh", "DE"]]);
+  assert.equal((await rows(env, "gone = ''")).length, 62);
+});
+test("a headline's link goes to the attack nearest in time, and stays when the feed corrects that entry", async () => {
+  const env = testEnv(), coin = (id, disclosed) => record({ victim: { name: "Coinbase", countries: ["US"] }, dates: { disclosed }, references: [`https://news.example.com/${id}`, `https://other.example.org/${id}`] }), old = coin("a", "2026-12-18"), young = coin("b", "2026-12-25");
+  const { feed } = await save(env, [old]), story = { url: "https://therecord.media/theft", name: "The Record", date: "2026-12-28" };
+  const add = async (record, s) => env.DB.prepare("UPDATE incidents SET sources = json_insert(sources, '$[#]', json(?)) WHERE record = ?").bind(JSON.stringify(s), record).run();
+  await add(old.id, story); feed.records.push(young); await run(env, feed);
+  const links = async (r) => JSON.parse((await rows(env, `record = '${r.id}'`))[0].sources).map((s) => s.url);
+  assert.ok(!(await links(old)).includes(story.url)); assert.ok((await links(young)).includes(story.url));
+  feed.records.push({ ...young, summary: "Coinbase said that an attacker took some of its own cash, and that no customer lost anything." }); await run(env, feed);
+  assert.ok((await links(young)).includes(story.url)); assert.equal((await rows(env)).length, 2);
 });

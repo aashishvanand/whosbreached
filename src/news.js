@@ -2,7 +2,7 @@
 // article text is stored or shown, and nothing in a headline is ever run, followed or passed to an AI model.
 import { COUNTRIES, day, latestDay, normalOrg, publicUrl, text } from "../public/validate.js";
 import { usedAI } from "./ai.js";
-import { add, alike, markDirty, near, nearlySame, sameAttack } from "./entries.js";
+import { add, alike, closest, markDirty, near, nearlySame, sameAttack } from "./entries.js";
 import { readHeadline } from "./headline.js";
 import OUTLETS from "../data/outlets.json" with { type: "json" };
 
@@ -131,7 +131,10 @@ async function take(env, story, o, waiting, room, now) {
   if (known?.results.length === 1 && COUNTRIES.includes(known.results[0].country)) r.country = known.results[0].country;
 
   const same = [...await sameAttack(env, r.org, r.country, date), ...await nearlySame(env, r.org, r.country, date)];
-  if (same.length) return link(env, same.find((x) => !x.gone) || same[0], story, o, now); // one that was taken down stays down
+  if (same.length) { // the attack nearest in time gets the link, unless one of them has it; one that was taken down stays down
+    if (same.some((x) => JSON.parse(x.sources).some((s) => s.url === story.url))) return "already listed";
+    const live = same.filter((x) => !x.gone); return link(env, closest(live.length ? live : same, date), story, o, now);
+  }
   const held = waiting.filter((w) => alike(w.org, r.org) && near(w.date, date));
   if (held.some((w) => w.no)) return "turned down before";
   const other = held.find((w) => w.outlet !== o.id), ai = r.ai || usedAI(story.title, story.about) ? "claimed" : "none";

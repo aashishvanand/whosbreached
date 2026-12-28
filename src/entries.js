@@ -27,6 +27,11 @@ export async function sameAttack(env, org, country, date) {
   return results.filter((r) => near(r.date, date) || (r.origin === "hibp" && r.started && near(r.started, date)));
 }
 
+/** How many days a report lies from an entry: from the day it was reported or the day it happened, whichever is nearer. */
+const apart = (r, date) => Math.min(...[r.date, r.started].filter(Boolean).map((d) => Math.abs(Date.parse(d) - Date.parse(date))));
+/** One organisation can be attacked twice in a month: of several entries, the one nearest in time. */
+export const closest = (rows, date) => rows.reduce((best, r) => !best || apart(r, date) < apart(best, date) ? r : best, undefined);
+
 /** "Casio" and "Casio Computer", "KFC Japan" and "KFC Holdings Japan": one name's words all stand in the other, in order. */
 export function alike(a, b) {
   const words = (s) => s.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f'’.]/g, "").replace(/&/g, " and ").split(/[^\p{L}\p{N}]+/u).filter((w) => w && !/^(the|inc|ltd|limited|plc|llc|corp|corporation|group|ag|sa|gmbh|co|company)$/.test(w));

@@ -1,6 +1,7 @@
-import { checkSuggestion, COUNTRIES } from "../public/validate.js";
+import { checkCorrection, checkSuggestion, COUNTRIES } from "../public/validate.js";
 import { HOST, REPO } from "../public/site.js";
 import { findLogos, readLogo, settleLogos } from "./logo.js";
+import { alertOwner } from "./alert.js";
 import { firstEntries, publish } from "./entries.js";
 import { calendar, oldest } from "./ics.js";
 import { ABOUT, countries, entries, iso, readFilters, search } from "./read.js";
@@ -56,18 +57,24 @@ async function human(request, env, token) {
   } catch { return false; }
 }
 
-async function suggest(request, env) {
-  const body = await readJson(request);
+/** Takes what a reader sent. `kind` is a missing attack or a correction. Each has its own daily limit and its own queue, so a flood of one can't shut out the other. */
+async function receive(request, env, kind) {
+  const fix = kind === "correct", body = await readJson(request);
   if (!body) return no(400, "The form didn't arrive in one piece. Try again.");
   if (body.website) return json({ ok: true });
-  const { value, errors } = checkSuggestion(body);
+  const { value, errors } = fix ? checkCorrection(body) : checkSuggestion(body);
   if (errors) return no(422, "Check the marked fields.", errors);
-  if (!await underLimit(request, env, "suggest", PER_DAY)) return no(429, "That's the most reports for one day. Come back tomorrow.");
+  if (!await underLimit(request, env, kind, PER_DAY)) return no(429, "That's the most reports for one day. Come back tomorrow.");
   if (!await human(request, env, body.turnstile)) return no(403, "The check for real visitors didn't pass. Wait for the box above the button to say you're through, then send it again.");
-  const { n } = await env.DB.prepare("SELECT count(*) AS n FROM suggestions WHERE id NOT LIKE 'n-%'").first();
+  if (fix) {
+    const entry = await env.DB.prepare("SELECT org, date FROM incidents WHERE id = ? AND gone = ''").bind(value.entry).first();
+    if (!entry) return no(404, "That entry isn't on the calendar any more.");
+    Object.assign(value, entry);
+  }
+  const { n } = await env.DB.prepare(`SELECT count(*) AS n FROM suggestions WHERE id ${fix ? "LIKE 'c-%'" : "NOT LIKE 'n-%' AND id NOT LIKE 'c-%'"}`).first();
   if (n >= QUEUE_LIMIT) return no(503, "The review queue is full right now. Try again in a few days.");
   await env.DB.prepare("INSERT OR IGNORE INTO suggestions (id, body, at) VALUES (?, ?, ?)")
-    .bind(crypto.randomUUID(), JSON.stringify(value), new Date().toISOString()).run();
+    .bind((fix ? "c-" : "") + crypto.randomUUID(), JSON.stringify(value), new Date().toISOString()).run();
   return json({ ok: true }, 201);
 }
 
@@ -164,7 +171,8 @@ async function answer(request, env, ctx) {
     }
   }
   if (pathname === "/mcp") return await tooMany(request, env) ? no(429, "Too many requests. Wait a minute.") : mcp(request, env);
-  if (method === "POST" && pathname === "/api/suggestions") return suggest(request, env);
+  if (method === "POST" && pathname === "/api/suggestions") return receive(request, env, "suggest");
+  if (method === "POST" && pathname === "/api/corrections") return receive(request, env, "correct");
 
   return method === "GET" && !pathname.startsWith("/api/") && /text\/html/.test(request.headers.get("accept") || "") ? lost() : no(404, "There's nothing here.");
 }
@@ -188,6 +196,7 @@ export default {
     await step("have i been pwned", () => readHibp(e));
     await step("news", () => readNews(e)); // after the two lists, which know more about each attack
     await step("publish", () => publish(e)); // before the logos, so a slow picture never holds back news
+    await step("alert", () => alertOwner(e));
     await step("sent-in logos", () => settleLogos(e));
     await step("logos", () => findLogos(e));
     await step("publish logos", () => publish(e));

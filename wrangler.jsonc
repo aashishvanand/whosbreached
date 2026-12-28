@@ -13,10 +13,13 @@
   "triggers": { "crons": ["*/15 * * * *"] },
   "kv_namespaces": [{ "binding": "DATA", "id": "fc9e375a08c14c0092679750419c7d51" }], // what visitors read: months and logos
   "d1_databases": [{ "binding": "DB", "database_name": "whosbreached", "database_id": "e1964ac7-94c2-4df4-a40c-fd27fab7f541" }], // what the site works with: entries, suggestions, the feed's place
+  // Emails to the owner about new reports and broken sources. They start once the secret ALERT_TO holds an address (see README.md).
+  "send_email": [{ "name": "ALERTS", "allowed_sender_addresses": ["alerts@whosbreached.com"] }],
   "images": { "binding": "IMAGES" },
   "ratelimits": [{ "name": "API_LIMIT", "namespace_id": "1001", "simple": { "limit": 60, "period": 60 } }], // the open API and /mcp, per visitor
   "vars": {
     "FEED_URL": "https://www.incidentdetails.com/api/v1",
+    "FEED_FILES": "https://raw.githubusercontent.com/Incident-Details/incident-details-data/main", // the same project's files, for an organisation's home country
     "FEED_FROM": "2025-01-01",   // the first day taken from the feed; anything older there is passed over
     "FEED_REQUESTS": "100",      // most requests to the feed in one run; on the Workers free plan use 45, because it allows 50 in all
     "LOGO_STORE": "images"       // keeps logos in Cloudflare Images when the account has Images storage, and in KV when it doesn't
