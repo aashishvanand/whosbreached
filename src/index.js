@@ -61,7 +61,7 @@ async function suggest(request, env) {
   if (body.website) return json({ ok: true });
   const { value, errors } = checkSuggestion(body);
   if (errors) return no(422, "Check the marked fields.", errors);
-  if (!await underLimit(request, env, "suggest", PER_DAY)) return no(429, "That's the most suggestions for one day. Come back tomorrow.");
+  if (!await underLimit(request, env, "suggest", PER_DAY)) return no(429, "That's the most reports for one day. Come back tomorrow.");
   if (!await human(request, env, body.turnstile)) return no(403, "The check for real visitors didn't pass. Wait for the box above the button to say you're through, then send it again.");
   const { n } = await env.DB.prepare("SELECT count(*) AS n FROM suggestions WHERE id NOT LIKE 'n-%'").first();
   if (n >= QUEUE_LIMIT) return no(503, "The review queue is full right now. Try again in a few days.");
@@ -75,7 +75,7 @@ async function publish(request, env, id) {
   if (!body) return no(400, "The entry didn't arrive in one piece. Try again.");
   const { value, errors } = checkIncident(body);
   if (errors) return no(422, "Check the marked fields.", errors);
-  if (!await env.DB.prepare("SELECT 1 FROM suggestions WHERE id = ?").bind(id).first()) return no(404, "Someone already dealt with this suggestion.");
+  if (!await env.DB.prepare("SELECT 1 FROM suggestions WHERE id = ?").bind(id).first()) return no(404, "Someone already dealt with this report.");
   let logo = "", logoNote = "";
   try { logo = await keepLogo(env, id, await copyLogo(body.logoUrl, { agent: AGENT })); } catch (e) { logoNote = e.message; }
   await env.DB.batch([...add(env, id, value, { origin: "person", logo }), env.DB.prepare("DELETE FROM suggestions WHERE id = ?").bind(id)]);
@@ -118,7 +118,7 @@ async function outlet(request, env, id, what) {
   const { value, errors } = checkOutlet(body);
   if (errors) return no(422, "Check the marked fields.", errors);
   const { n } = await env.DB.prepare("SELECT count(*) AS n FROM outlets").first();
-  if (n >= 40) return no(409, "That's 40 outlets, the most the site reads. Remove one first.");
+  if (n >= 250) return no(409, "That's 250 outlets, the most the site reads. Remove one first.");
   if (await env.DB.prepare("SELECT 1 FROM outlets WHERE lower(name) = lower(?) OR (feed != '' AND feed = ?)").bind(value.name, value.feed).first()) return no(409, "That outlet is on the list already.");
   await env.DB.prepare("INSERT INTO outlets (id, name, hosts, feed) VALUES (?, ?, ?, ?)").bind(crypto.randomUUID(), value.name, value.hosts, value.feed).run();
   return json({ ok: true }, 201);

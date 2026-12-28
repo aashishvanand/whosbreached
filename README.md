@@ -1,8 +1,8 @@
 # Who's Breached
 
-A public calendar of cyber attacks on companies and public bodies: the logo, the country, the cause (AI, a named hacking group, or not known yet), how certain it is, and links to the news. New attacks come in by themselves. Anyone can suggest one.
+A public calendar of cyber attacks on companies and public bodies: the logo, the country, the cause (AI, a named hacking group, or not known yet), how certain it is, and links to the news. New attacks come in by themselves. Anyone can report a missing one.
 
-> **Still being built. The site is not live yet.** whosbreached.com will be its address.
+Live at [whosbreached.com](https://whosbreached.com). [How it works](docs/architecture.md) has the diagrams, and what happens to a report.
 
 ## What it does
 
@@ -10,7 +10,7 @@ A public calendar of cyber attacks on companies and public bodies: the logo, the
 - **A page for each country**, such as `/sg` for Singapore, written by the server so that search engines and link previews can read it.
 - **Updates itself** every 15 minutes from an open feed, and from the headlines of trusted news outlets. Nobody has to press anything.
 - **A calendar link** to subscribe to, for everything (`/calendar.ics`), one country (`/sg.ics`) or one cause (`?cause=ai`). Never more than three entries a day, no alerts, and nothing that marks people as busy.
-- **Suggestions** from anyone, behind Cloudflare Turnstile. They show only after a reviewer has read the article.
+- **Reports of missing attacks** from anyone, behind Cloudflare Turnstile. They show only after a reviewer has read the article.
 - **For AI agents and programs:** `/llms.txt`, a read-only JSON API (`/api/v1/attacks`, described in `/openapi.json`), Markdown pages (`/sg.md`) and an MCP server at `/mcp`.
 
 ## How it's built
@@ -20,7 +20,7 @@ One Cloudflare Worker with static files. No framework, no build step, and nothin
 | Part | Where |
 | --- | --- |
 | Pages and the checks the browser shares with the server | `public/` |
-| Routes, suggestions, review, the schedule | `src/index.js` |
+| Routes, reports, review, the schedule | `src/index.js` |
 | Reading the feed | `src/feed.js`, `src/ai.js` |
 | Trusted news outlets, and reading their headlines | `src/news.js`, `src/headline.js`, `data/outlets.json` |
 | Database tables, made by the Worker itself on its first run | `src/schema.js` |
@@ -31,7 +31,7 @@ One Cloudflare Worker with static files. No framework, no build step, and nothin
 | JSON API filters and the MCP server | `src/read.js`, `src/mcp.js` |
 | First 30 entries, checked by hand against the linked articles | `data/incidents.json` |
 
-**KV** holds what visitors read: one list a month, an index and the logos. **D1** holds what the site works with: entries, suggestions, the place in the feed, and take-downs. KV alone wouldn't do for that second part, because it can take a minute to agree with itself and can't check and write in one step.
+**KV** holds what visitors read: one list a month, an index and the logos. **D1** holds what the site works with: entries, reports, the place in the feed, and take-downs. KV alone wouldn't do for that second part, because it can take a minute to agree with itself and can't check and write in one step.
 
 ## Run it on a computer
 
@@ -65,8 +65,8 @@ The KV store and the database already exist, and `wrangler.jsonc` holds their id
 
 - **Date.** An entry sits on the day the attack was first reported, and also gives the day of the attack when that is known.
 - **What publishes itself.** Only attacks that the organisation, an authority or credible news has reported, with a link that isn't a leak site. An attack that only the attacker talks about never does. Neither do accidents, insiders, or victims without a name.
-- **Trusted news outlets.** The list is on the review page, where a reviewer adds, pauses or removes one. `data/outlets.json` only fills it the first time. The site uses an outlet's headline, day and link, never its article text. An outlet without a feed we may use is read from [GDELT](https://www.gdeltproject.org)'s public index, which doesn't hold every outlet.
-- **What a headline may do.** Plain rules read it, not an AI model. It publishes an entry when it says that a named organisation confirmed or disclosed an attack, or when two outlets name the same one. A less clear headline waits for a reviewer. If the attack is listed already, the headline only adds its link. When the feed's fuller record arrives, it takes the entry over. At most 12 new entries a run come from headlines.
+- **Trusted news outlets.** The list is on the review page, where a reviewer adds, pauses or removes one. `data/outlets.json` fills it: each `batch` there goes in once, so to add outlets to a running site, give them the next batch number. The site uses an outlet's headline, day and link, never its article text. An outlet without a feed we may use is read from [GDELT](https://www.gdeltproject.org)'s public index, which doesn't hold every outlet.
+- **What a headline may do.** Plain rules read it, not an AI model. It publishes an entry when it says that a named organisation confirmed or disclosed an attack, or when two outlets name the same one. A less clear headline, or one about what followed an attack, waits for a reviewer. If the attack is listed already, the headline only adds its link. When the feed's fuller record arrives, it takes the entry over. At most 12 new entries a run come from headlines.
 - **Certainty.** Confirmed, reported but not confirmed, claimed by the attacker only, or disputed.
 - **Cause.** AI shows as "reported" when a source says it was used or suspected in the attack, and as "used" only after a reviewer has seen that the organisation or an authority confirmed it. A group is "claimed by" until an authority or security firm names it.
 - **Corrections.** A change or withdrawal in the feed carries through to the site, the API and the calendar link. What a reviewer wrote or took down always wins over the feed.
@@ -75,7 +75,7 @@ The KV store and the database already exist, and `wrangler.jsonc` holds their id
 - **Addresses from strangers.** https only, on a named public host, tracking codes removed. Internal names, IP addresses, ports and sign-in details are refused.
 - **Logos.** The site copies a logo once and serves its own copy. PNG, JPEG, WebP and GIF by their real bytes, 200 KB at most. Any Wikipedia or Wikimedia link works and becomes a PNG. Entries from the feed get a logo from Wikidata when exactly one organisation fits the name and country, and only files marked as public domain. Otherwise they show initials.
 - **Text.** Always placed as text, never as markup, behind a strict content security policy. The API and agent tools return it as data fields.
-- **Limits.** 10 suggestions a day per sender, counted by a salted daily hash with no IP address stored, and 60 API requests a minute.
+- **Limits.** 10 reports a day per sender, counted by a salted daily hash with no IP address stored, and 60 API requests a minute.
 
 ## Data and credits
 

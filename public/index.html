@@ -16,7 +16,7 @@
     <a class="home" id="home" href="/#calendar">Who's Breached</a>
     <nav aria-label="Pages">
       <a href="#calendar">Calendar</a>
-      <a href="#suggest">Suggest an attack</a>
+      <a href="#suggest">Report a missing attack</a>
       <a href="#review" id="nav-review" hidden>Review <b id="pending"></b></a>
     </nav>
   </div>
@@ -26,26 +26,13 @@
   <section class="lead"><div class="wrap">
     <h1 id="finding">Loading the calendar</h1>
     <p id="finding-more"></p>
-  </div></section>
-
-  <section class="wrap filters" aria-label="Filters">
+  </div>
+  <div class="wrap filters" role="group" aria-label="Filters">
     <label for="f-text">Search<input id="f-text" type="search" placeholder="Company or group" autocomplete="off"></label>
     <label for="f-country">Country<select id="f-country"></select></label>
     <label for="f-cause">Cause<select id="f-cause"></select></label>
     <button id="f-clear" type="button" class="quiet" hidden>Clear filters</button>
-  </section>
-
-  <details class="wrap" id="subscribe" hidden>
-    <summary>Get these in your own calendar</summary>
-    <div class="cal">
-      <p><b id="cal-what">All attacks</b>. Pick a country or a cause above to get only those.</p>
-      <div class="acts"><a class="button go" id="cal-app" href="#calendar">Apple or Outlook</a><a class="button" id="cal-google" href="#calendar" target="_blank" rel="noopener noreferrer">Google Calendar</a></div>
-      <label for="cal-link">Or copy the link into any calendar app<input id="cal-link" type="url" readonly></label>
-      <button id="cal-copy" type="button">Copy link</button>
-      <p id="cal-note" role="status"></p>
-      <small>It arrives as a separate calendar that you can hide or remove at any time. There are never more than three entries a day, because a busy day becomes one entry with a list. They have no alerts and don't mark you as busy.</small>
-    </div>
-  </details>
+  </div></section>
 
   <section class="wrap board">
     <div class="month">
@@ -56,7 +43,18 @@
       </div>
       <div class="week" aria-hidden="true"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span></div>
       <div id="grid"></div>
-      <p class="note">Each attack sits on the day it was first reported. The entry also gives the day of the attack when that is known. An orange edge means AI was used, or the organisation, officials or the press say it may have been. Letters stand in where there is no logo yet.</p>
+      <details id="subscribe" hidden>
+        <summary>Get these in your own calendar</summary>
+        <div class="cal">
+          <p><b id="cal-what">All attacks</b>. Pick a country or a cause above to get only those.</p>
+          <div class="acts"><a class="button go" id="cal-app" href="#calendar">Apple or Outlook</a><a class="button" id="cal-google" href="#calendar" target="_blank" rel="noopener noreferrer">Google Calendar</a></div>
+          <label for="cal-link">Or copy the link into any calendar app<input id="cal-link" type="url" readonly></label>
+          <button id="cal-copy" type="button">Copy link</button>
+          <p id="cal-note" role="status"></p>
+          <small>It arrives as a separate calendar that you can hide or remove at any time. There are never more than three entries a day, because a busy day becomes one entry with a list. They have no alerts and don't mark you as busy.</small>
+        </div>
+      </details>
+      <p class="note">Each attack sits on the day it was first reported. The entry also gives the day of the attack when that is known. A stronger blue means more attacks that day. An orange edge means AI was used, or the organisation, officials or the press say it may have been. Letters stand in where there is no logo yet.</p>
     </div>
     <div class="days">
       <div class="days-bar"><h2 id="list-name" tabindex="-1"></h2><button id="whole" type="button" class="quiet" hidden>Show whole month</button></div>
@@ -67,8 +65,8 @@
 
 <main id="suggest-page" hidden>
   <section class="lead"><div class="wrap">
-    <h1>Suggest an attack</h1>
-    <p>A reviewer reads the article before anything shows on the calendar.</p>
+    <h1>Report a missing attack</h1>
+    <p>Send us the news article. A reviewer reads it before the attack goes on the calendar.</p>
   </div></section>
   <form id="suggest" class="wrap" novalidate>
     <div class="two">
@@ -94,7 +92,7 @@
 
 <main id="review-page" hidden>
   <section class="lead"><div class="wrap">
-    <h1>Review suggestions</h1>
+    <h1>Review reports</h1>
     <p id="r-lead"></p>
   </div></section>
   <div class="wrap">

@@ -16,7 +16,11 @@ const THEIRS = new RegExp(String.raw`^(.+?) ${LOST} (?:in|after|by) (?:\S+ ){0,3
 const WITHIN = new RegExp(String.raw`\b(?:data|info|information|details|records)\b.* (?:stolen|exposed|leaked|accessed|taken|compromised) in (?:the )?(.+?) (?:cyber |data |security )?(?:breach|hack|cyber-?attack|cyber incident)()$`, "i"); // "... accessed in NHG Health breach"
 const HIT = new RegExp(String.raw`^(.+?) (?:(?:has |have )?suffer(?:s|ed)|(?:was |is |gets? )?(?:hit|struck|rocked|crippled|disrupted|targeted|caught up) (?:by|in)|falls victim to) ${GAP}${EVENT}\b(.*)$`, "i");
 const NOUN = new RegExp(String.raw`^(.+?) (?:data |security |cyber |third-party )*(?:breach|hack|cyber-?attack|ransomware attack) (?:(?:may |could )?(?:expos|affect|impact|compromis|leak|disrupt)\w*)\b(.*)$`, "i");
-const AT = new RegExp(String.raw`^(?:major |massive |huge |new )?${EVENT} (?:at|on) (.+?) ((?:expos|affect|impact|compromis|leak|disrupt|forc|shut|hit)\w*\b.*)$`, "i");
+// What came of an attack: often a follow-up, sometimes to an old one, so these always wait for a person.
+const RESULT = String.raw`(?:prompt|trigger|caus|drain|halt|cost|forc)\w*|leads? to|led to|leaves|left`;
+const INCIDENT = String.raw`(?:(?:data|security|cyber(?:security)?) )*(?:breach|hack|cyber-?\s?attack|cyber-?hack|ransomware attack|incident)`;
+const AFTER = new RegExp(String.raw`^(.+?) (?=\S*(?:cyber|data|security|ransom|breach|hack))${INCIDENT}(?: incident)?(?:: | (?:${RESULT}|affects?|impacts?)\b)(.*)$`, "i"); // "Maybank cyberattack prompts branch queues"
+const AT = new RegExp(String.raw`^(?:major |massive |huge |new )?${EVENT} (?:at|on) (.+?) ((?:expos|affect|impact|compromis|leak|disrupt|forc|shut|hit)\w*\b.*|(?:${RESULT})\b.*)$`, "i");
 
 // Old news, court cases, products and opinions: never an attack to list.
 const NEVER = /\b(settle(s|d|ment)?|fin(e|es|ed) (?:\S+ ){0,5}(\$|€|£|\d|for|over)|record fine|breach fine|pays|payout|law ?suits?|sues?|sued|class.action|sentenc\w+|jail\w*|arrest\w*|pleads?|guilty|charged|extradit\w+|den(y|ies|ied)|refut\w+|hoax|drills?|exercise|simulat\w+|tabletop|acquir\w+|acquisition|raises|funding|how to|last year|explain\w*|podcast|webinar|opinion|years? (ago|later|after)|anniversary|takes? down|seiz\w+|patch(es|ed)?|vulnerabilit\w+|flaws?|zero-days?|CVE-\d+|survey|report:|study|trends?|predictions?|roundup|in other news|week in)\b|\?\s*$/i;
@@ -100,10 +104,10 @@ function read(raw, now) {
     const sure = !UNSURE.test(h) && !TELLS.test(it.org) && !/^\s+(at|from|by)\b/i.test(said[2]) && /\b(breach|hack\w*|cyber\S*|attack\w*|ransomware|stolen|intrusion)\b/i.test(h);
     return { ...it, status: sure ? "confirmed" : "reported", sure };
   }
-  for (const [rule, at] of [[HIT, 1], [THEIRS, 1], [WITHIN, 1], [AT, 1], [NOUN, 1]]) {
+  for (const [rule, at] of [[HIT, 1], [THEIRS, 1], [WITHIN, 1], [AT, 1], [NOUN, 1], [AFTER, 1]]) {
     const m = rule.exec(h); if (!m) continue;
-    const it = who(rule === NOUN || rule === THEIRS ? m[at].replace(/'s$/, "") : m[at], title); // "Sainsbury's hit by" keeps its ending
-    return it ? { ...it, status: "reported", sure: false, ...(UNSURE.test(h) ? { claim: true } : rule === HIT || !title ? { plain: true } : {}) } : { skip: "no clear name" };
+    const it = who(rule === NOUN || rule === THEIRS || rule === AFTER ? m[at].replace(/'s$/, "") : m[at], title); // "Sainsbury's hit by" keeps its ending
+    return it ? { ...it, status: "reported", sure: false, ...(UNSURE.test(h) ? { claim: true } : rule !== AFTER && !(rule === AT && new RegExp(`^(?:${RESULT})\\b`, "i").test(m[2])) && (rule === HIT || !title) ? { plain: true } : {}) } : { skip: "no clear name" };
   }
   return { skip: "no attack named" };
 }
