@@ -55,7 +55,7 @@ export async function page(request, env, code = "", month = "") {
     .transform(new Response(asset.body, { headers }));
 }
 
-export const lost = () => new Response(`<!DOCTYPE html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Not found | ${NAME}</title><link rel="stylesheet" href="/style.css"><main class="wrap lost"><h1>There's no page here</h1><p>For one country, use its two-letter code, such as <a href="/sg">/sg</a> for Singapore.</p><p><a class="button go" href="/">Go to the calendar</a></p></main></html>`,
+export const lost = () => new Response(`<!DOCTYPE html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Not found | ${NAME}</title><script src="/theme.js"></script><link rel="stylesheet" href="/style.css"><main class="wrap lost"><h1>There's no page here</h1><p>For one country, use its two-letter code, such as <a href="/sg">/sg</a> for Singapore.</p><p><a class="button go" href="/">Go to the calendar</a></p></main></html>`,
   { status: 404, headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": CSP, "x-content-type-options": "nosniff", "cache-control": "public, max-age=300" } });
 
 // ---- Plain text for agents ----
