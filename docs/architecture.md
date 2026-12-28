@@ -6,6 +6,7 @@ One Cloudflare Worker answers every request and also runs the updates. It has no
 flowchart LR
   subgraph Sources
     ID[Incident Details<br>open feed]
+    HI[Have I Been Pwned<br>list of breaches]
     RSS[News outlets<br>with their own feed]
     GD[GDELT<br>index of headlines]
     WM[Wikidata and<br>Wikimedia Commons]
@@ -13,12 +14,13 @@ flowchart LR
   subgraph Worker[Cloudflare Worker]
     UP[Update<br>every 15 minutes]
     WEB[Pages and API]
-    REV[Review<br>/#review]
   end
+  REV[Review command<br>on the owner's computer]
   D1[(D1<br>the main record)]
   KV[(KV<br>copy for visitors)]
   IMG[(Images or KV<br>logos)]
   ID --> UP
+  HI --> UP
   RSS --> UP
   GD --> UP
   WM --> UP
@@ -28,11 +30,12 @@ flowchart LR
   KV --> WEB
   D1 --> WEB
   IMG --> WEB
+  WM -- pictures --> V
+  HI -- pictures --> V
   WEB --> V[Visitors, calendar apps,<br>programs, AI agents]
   V -- report a missing attack --> T{Turnstile} --> D1
   D1 --> REV
   REV -- publish --> D1
-  REV -- publish --> KV
 ```
 
 ## The update
@@ -40,9 +43,10 @@ flowchart LR
 It runs every 15 minutes. Each step stands alone, so one that fails doesn't stop the next.
 
 1. **Feed** (`src/feed.js`). Reads what changed at Incident Details since the last run, 200 records at a time. Records that only the attacker talks about are passed over from the list alone. The others are looked up one by one, checked, and added, changed or withdrawn. `FEED_REQUESTS` caps the requests in one run, and the next run goes on from the same place.
-2. **News** (`src/news.js`, `src/headline.js`). Reads new headlines from the trusted outlets. Plain rules, not an AI model, decide what each one says.
-3. **Publish** (`src/entries.js`). Writes every month that changed from D1 to KV.
-4. **Logos** (`src/logo.js`). Asks Wikidata's public API for organisations that have no logo yet, 40 a run, and copies the ones that Wikimedia Commons marks as public domain. If the name and country don't point to exactly one organisation, the entry shows initials, because a wrong logo accuses the wrong company.
+2. **Have I Been Pwned** (`src/hibp.js`). Every six hours, compares its whole list with the database and writes the differences. The first time, that brings in the history since 2013. An attack that is listed already gets the link and the logo, not a second entry. A list that is far shorter than usual, or that drops more than ten entries at once, is not believed.
+3. **News** (`src/news.js`, `src/headline.js`). Reads new headlines from the trusted outlets. Plain rules, not an AI model, decide what each one says.
+4. **Publish** (`src/entries.js`). Writes every month that changed from D1 to KV.
+5. **Logos** (`src/logo.js`). Asks Wikidata's public API for organisations that have no logo yet, 40 a run, and links to the ones that Wikimedia Commons marks as public domain. If the name and country don't point to exactly one organisation, the entry shows initials, because a wrong logo accuses the wrong company. A logo that a reader sent from some other site is copied here.
 
 ## What a headline can do
 
@@ -75,32 +79,32 @@ sequenceDiagram
   W->>D: Keep the report in the queue
   W-->>R: Thank you
   Note over D: Nothing is public yet
-  A->>W: Open /#review with the reviewer key
-  W-->>A: Reports, each with possible repeats
+  A->>D: npm run review, with the Cloudflare login
+  D-->>A: Reports, each with possible repeats
   A->>A: Read the article, correct the entry, say how sure it is
   alt Publish
-    A->>W: Publish
-    W->>D: Add the entry, remove the report
+    A->>D: Add the entry, remove the report
+    W->>D: Next update, within 15 minutes
     W->>K: Rewrite that month
   else Reject
-    A->>W: Reject
-    W->>D: Remove the report
+    A->>D: Remove the report
   end
 ```
 
 - The reader gets no message about the outcome. The form asks for no name or email address.
-- Nobody is told that a report has arrived. A reviewer sees it on opening `/#review`.
+- Nobody is told that a report has arrived. A reviewer sees it on running `npm run review`.
 - No IP address is stored. The daily limit uses a salted hash that changes every day.
+- The site itself can't publish, change or take down anything on request. That takes the owner's Cloudflare login, so there is no reviewer key to guess or steal.
 - The queue holds 500 reports at most.
-- A published entry reaches visitors within a few minutes, once the short-lived caches run out.
-- An entry that a reviewer published or took down always wins over the feed.
+- A published entry reaches visitors with the next update, within 15 minutes, once the short-lived caches run out.
+- An entry that a reviewer published or took down always wins over the sources.
 
 ## Where things are kept
 
 | Store | Holds | Why |
 | --- | --- | --- |
 | D1 | Entries, reports, outlets, take-downs, the place in each source | The main record. It can check and write in one step |
-| KV | One list a month, an index, and logos or a note of where they are | Fast to read everywhere, but it can lag by a minute |
+| KV | One list a month, an index, and copied logos or a note of where they are | Fast to read everywhere, but it can lag by a minute |
 | Cloudflare Images | Logos, when the account has Images storage | Otherwise they go to KV |
 
 If KV loses something, the next change to that month writes it again from D1.
@@ -109,7 +113,8 @@ If KV loses something, the next change to that month writes it again from D1.
 
 | Address | What it gives |
 | --- | --- |
-| `/`, `/sg` | The calendar, for everything or for one country |
+| `/` | Sends a person's browser to their country's page if it has entries from the last 90 days. Everyone else gets the whole calendar |
+| `/all`, `/sg`, `/2016-05` | The calendar for everything, one country or one month |
 | `/calendar.ics`, `/sg.ics` | A calendar to subscribe to |
 | `/api/v1/attacks`, `/api/v1/countries` | JSON, described in `/openapi.json` |
 | `/sg.md`, `/llms.txt` | Plain text for AI agents |
@@ -117,7 +122,7 @@ If KV loses something, the next change to that month writes it again from D1.
 
 ## Trusted outlets
 
-`data/outlets.json` lists them with their countries: 143 outlets in 97 countries. A reviewer can add, pause or remove one on the review page. Outlets without a feed we may use are read from GDELT, so a longer list costs no extra requests to them.
+`data/outlets.json` lists them with their countries: 143 outlets in 97 countries. A reviewer can add, pause or remove one with `npm run review outlets`. Outlets without a feed we may use are read from GDELT, so a longer list costs no extra requests to them.
 
 - An outlet is there because GDELT was seen to carry it. Many well-known papers are missing for that reason.
 - Government-controlled outlets are mostly left out, because a plain headline can publish by itself.

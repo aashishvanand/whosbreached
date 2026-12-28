@@ -4,13 +4,13 @@ export const SCHEMA = [
     id TEXT PRIMARY KEY, org TEXT NOT NULL, org_key TEXT NOT NULL, country TEXT NOT NULL,
     date TEXT NOT NULL,               -- the day it was reported: the day it sits on in the calendar
     started TEXT NOT NULL DEFAULT '', started_kind TEXT NOT NULL DEFAULT '',  -- the attack or its discovery, when known
-    status TEXT NOT NULL,             -- confirmed, reported, claimed or denied
+    status TEXT NOT NULL,             -- confirmed, verified, reported, claimed or denied
     ai TEXT NOT NULL,                 -- none, claimed or confirmed
     grp TEXT NOT NULL DEFAULT '', grp_status TEXT NOT NULL DEFAULT 'none',
     summary TEXT NOT NULL, sources TEXT NOT NULL, logo TEXT NOT NULL DEFAULT '',
-    origin TEXT NOT NULL,             -- person (checked by a reviewer) or feed
-    record TEXT UNIQUE,               -- the feed's own id for this attack
-    gone TEXT NOT NULL DEFAULT '',    -- '' shows; 'feed' = withdrawn there; 'person' = taken down here, never comes back
+    origin TEXT NOT NULL,             -- person (checked by a reviewer), feed, hibp or news
+    record TEXT UNIQUE,               -- the source's own id for this attack: INC-… or HIBP-…
+    gone TEXT NOT NULL DEFAULT '',    -- '' shows; 'feed' = withdrawn at its source; 'person' = taken down here, never comes back
     rev INTEGER NOT NULL DEFAULT 0, changed TEXT NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS incidents_date ON incidents (date)`,
   `CREATE INDEX IF NOT EXISTS incidents_org ON incidents (org_key, country)`,

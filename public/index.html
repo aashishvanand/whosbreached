@@ -2,12 +2,15 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Who's Breached: cyber attacks, day by day</title>
+<title>Who's Breached: cyber attacks and data breaches, day by day</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="canonical" href="https://whosbreached.com/">
 <meta name="description" content="Cyber attacks on companies and public bodies, day by day, with the country, the cause and the news coverage.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Outfit:wght@600&display=swap">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#4fb3e8">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -17,7 +20,6 @@
     <nav aria-label="Pages">
       <a href="#calendar">Calendar</a>
       <a href="#suggest">Report a missing attack</a>
-      <a href="#review" id="nav-review" hidden>Review <b id="pending"></b></a>
     </nav>
   </div>
 </header>
@@ -26,9 +28,11 @@
   <section class="lead"><div class="wrap">
     <h1 id="finding">Loading the calendar</h1>
     <p id="finding-more"></p>
+    <p id="everywhere" hidden><a href="/all">See all countries</a></p>
   </div>
   <div class="wrap filters" role="group" aria-label="Filters">
     <label for="f-text">Search<input id="f-text" type="search" placeholder="Company or group" autocomplete="off"></label>
+    <label for="f-month">Month<select id="f-month"></select></label>
     <label for="f-country">Country<select id="f-country"></select></label>
     <label for="f-cause">Cause<select id="f-cause"></select></label>
     <button id="f-clear" type="button" class="quiet" hidden>Clear filters</button>
@@ -54,7 +58,7 @@
           <small>It arrives as a separate calendar that you can hide or remove at any time. There are never more than three entries a day, because a busy day becomes one entry with a list. They have no alerts and don't mark you as busy.</small>
         </div>
       </details>
-      <p class="note">Each attack sits on the day it was first reported. The entry also gives the day of the attack when that is known. A stronger blue means more attacks that day. An orange edge means AI was used, or the organisation, officials or the press say it may have been. Letters stand in where there is no logo yet.</p>
+      <p class="note">Each attack sits on the day it was first reported. Those from Have I Been Pwned sit on the day they were listed there, which can be years after the attack. The entry also gives the day of the attack when that is known. A stronger blue means more attacks that day. An orange edge means AI was used, or the organisation, officials or the press say it may have been. Letters stand in where there is no logo yet.</p>
     </div>
     <div class="days">
       <div class="days-bar"><h2 id="list-name" tabindex="-1"></h2><button id="whole" type="button" class="quiet" hidden>Show whole month</button></div>
@@ -82,7 +86,7 @@
       <label for="s-group">Hacking group, if the article names one<input id="s-group" name="group" maxlength="60" autocomplete="off"></label>
     </fieldset>
     <label for="s-news">News article address<input id="s-news" name="news" type="url" inputmode="url" placeholder="https://" maxlength="600" autocomplete="off"></label>
-    <label for="s-logoUrl">Company logo address<input id="s-logoUrl" name="logoUrl" type="url" inputmode="url" placeholder="https://" maxlength="600" autocomplete="off"><small>Any Wikipedia or Wikimedia logo link works. From other sites, use a PNG, JPEG, WebP or GIF under 200 KB. We keep our own copy.</small></label>
+    <label for="s-logoUrl">Company logo address<input id="s-logoUrl" name="logoUrl" type="url" inputmode="url" placeholder="https://" maxlength="600" autocomplete="off"><small>Any Wikipedia or Wikimedia logo link works. From other sites, use a PNG, JPEG, WebP or GIF under 200 KB.</small></label>
     <label class="trap" for="s-website" aria-hidden="true">Leave this empty<input id="s-website" name="website" tabindex="-1" autocomplete="off"></label>
     <div id="turnstile"></div>
     <p id="s-note" role="status"></p>
@@ -90,43 +94,15 @@
   </form>
 </main>
 
-<main id="review-page" hidden>
-  <section class="lead"><div class="wrap">
-    <h1>Review reports</h1>
-    <p id="r-lead"></p>
-  </div></section>
-  <div class="wrap">
-    <form id="signin" hidden>
-      <label for="r-key">Reviewer key<input id="r-key" type="password" autocomplete="current-password"></label>
-      <button id="r-open" class="go">Open the queue</button>
-      <p id="r-signin-note" role="status"></p>
-    </form>
-    <div id="queue"></div>
-    <section id="outlets" hidden>
-      <h2>Trusted news outlets</h2>
-      <p>When one of these says plainly that an organisation confirmed an attack, it goes on the calendar by itself. Less clear headlines wait above.</p>
-      <ul id="o-list"></ul>
-      <form id="o-form">
-        <h3>Add an outlet</h3>
-        <div class="two">
-          <label for="o-name">Name<input id="o-name" maxlength="60" required></label>
-          <label for="o-hosts">Web address<input id="o-hosts" maxlength="200" placeholder="bbc.com" autocapitalize="none" spellcheck="false" required></label>
-        </div>
-        <label for="o-feed">News feed (RSS), if it has one<input id="o-feed" type="url" maxlength="400" placeholder="https://" autocapitalize="none" spellcheck="false"></label>
-        <button class="go">Add outlet</button>
-        <p id="o-note" role="status"></p>
-      </form>
-    </section>
-  </div>
-</main>
-
 <footer><div class="wrap">
-  <p><b>How sure is it?</b> "Confirmed" means the organisation or an authority said so. "Not confirmed" means credible news has it and the organisation hasn't said so. A hacking group's name shows as "claimed" until an authority, the organisation or a security firm says it was them.</p>
+  <p><b>How sure is it?</b> "Confirmed" means the organisation or an authority said so. "Data verified" means Have I Been Pwned checked that the stolen data is real, whether or not the organisation has said anything. "Not confirmed" means credible news has it and the organisation hasn't said so. A hacking group's name shows as "claimed" until an authority, the organisation or a security firm says it was them.</p>
   <p id="fresh-note"></p>
   <p>For AI agents and programs: <a href="/llms.txt">how to look this data up</a>.</p>
-  <p>Most entries come from <a href="https://www.incidentdetails.com" target="_blank" rel="noopener noreferrer">Incident Details</a> by CE Cyber Experts, used under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>. We shorten the text, and we leave out attacks that only the attacker talks about. New attacks also come from the headlines of trusted news outlets, some of them found through <a href="https://www.gdeltproject.org" target="_blank" rel="noopener noreferrer">the GDELT Project</a>. Logos nobody sent in come from Wikimedia Commons, public domain files only.</p>
+  <p>Many entries come from <a href="https://www.incidentdetails.com" target="_blank" rel="noopener noreferrer">Incident Details</a> by CE Cyber Experts, used under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>. We shorten the text, and we leave out attacks that only the attacker talks about. Large data breaches back to 2013 come from <a href="https://haveibeenpwned.com" target="_blank" rel="noopener noreferrer">Have I Been Pwned</a> by Troy Hunt, under the same licence and also shortened. New attacks also come from the headlines of trusted news outlets, some of them found through <a href="https://www.gdeltproject.org" target="_blank" rel="noopener noreferrer">the GDELT Project</a>. Logos load from Wikimedia Commons (public domain files only) and Have I Been Pwned, so your browser asks those sites for them. Some are our own copies.</p>
   <p>Company names and logos belong to their owners and only show who was attacked.</p>
   <p id="foot-note"></p>
+  <details id="browse"><summary>Browse by country or month</summary><div id="browse-links"></div></details>
+  <p class="made">Made with <span class="heart" role="img" aria-label="love">&#9829;</span> by <a href="https://x.com/aashishvanand" target="_blank" rel="noopener noreferrer me">@aashishvanand</a></p>
 </div></footer>
 <script type="module" src="app.js"></script>
 </body>
