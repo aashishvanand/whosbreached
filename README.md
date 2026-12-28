@@ -47,9 +47,19 @@ Review is at `/#review`, with that key. For Turnstile, add Cloudflare's publishe
 
 ## Put it online
 
-1. In Cloudflare, open Workers & Pages, choose Create, and import this repository. Keep the name `whosbreached`. The KV store and the database already exist, and `wrangler.jsonc` holds their ids. The deploy connects the domains named there and starts the schedule, and the Worker makes its own tables the first time it runs. In another account, first run `npx wrangler kv namespace create whosbreached-data` and `npx wrangler d1 create whosbreached`, put the two new ids in `wrangler.jsonc`, and change `routes` and `public/site.js` to your own domain.
-2. Add three secrets to the Worker, each as the type Secret (a deploy wipes plain Text ones): `REVIEWER_KEY` (24 random characters or more), `TURNSTILE_SITEKEY` and `TURNSTILE_SECRET`.
-3. Wait for the first update, up to 15 minutes. The first fill takes several hours, because each run asks the feed for a few entries at a time.
+Work happens on `dev`, the default branch. `prod` is what's live: a merge into it runs the tests and then releases the site, through Cloudflare's own Git connection (Workers Builds). `dev` releases nothing.
+
+**To release:** open a pull request from `dev` to `prod` and merge it with a merge commit. The rules on `prod` ask for an approving review and for the `guard` check, which only lets `dev` in. If a test fails, nothing is released and the site stays as it was.
+
+**To connect Cloudflare,** once:
+
+1. In Cloudflare, open Workers & Pages, the Worker `whosbreached`, Settings, Builds, and choose Connect. Pick this repository.
+2. Set the production branch to `prod`, the build command to `npm test` and the deploy command to `npx wrangler deploy`. Turn builds for other branches (preview builds) off.
+3. Under Settings, Variables and Secrets, the Worker needs three secrets, each as the type Secret (a deploy wipes plain Text ones): `REVIEWER_KEY` (24 random characters or more), `TURNSTILE_SITEKEY` and `TURNSTILE_SECRET`.
+
+The KV store and the database already exist, and `wrangler.jsonc` holds their ids. A deploy connects the domains named there and starts the schedule, and the Worker makes its own tables the first time it runs. The first update comes within 15 minutes or so, and the first fill takes several hours, because each run asks the feed for a few entries at a time.
+
+**In another account,** first run `npx wrangler kv namespace create whosbreached-data` and `npx wrangler d1 create whosbreached`, put the two new ids in `wrangler.jsonc`, and change `routes` and `public/site.js` to your own domain. Then run `npx wrangler deploy` once, so that there is a Worker to connect.
 
 ## Rules it follows
 
