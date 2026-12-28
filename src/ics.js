@@ -18,7 +18,7 @@ const next = (d) => plain(new Date(Date.parse(d) + 864e5).toISOString().slice(0,
 const stamp = (iso) => iso.replace(/[-:]/g, "").replace(/\.\d+/, "");
 const country = (c) => { if (c === "ZZ") return "Country not given"; try { return new Intl.DisplayNames(["en"], { type: "region" }).of(c); } catch { return c; } };
 const cause = (i) => [i.ai === "none" ? "" : i.ai === "confirmed" ? "AI used" : "AI reported", i.group && (i.groupStatus === "confirmed" ? i.group : `claimed by ${i.group}`)].filter(Boolean).join(", ");
-const SURE = { confirmed: "Confirmed", reported: "Reported, not confirmed", claimed: "Claimed by the attacker only", denied: "Disputed" };
+const SURE = { confirmed: "Confirmed", verified: "Data verified by Have I Been Pwned", reported: "Reported, not confirmed", claimed: "Claimed by the attacker only", denied: "Disputed" };
 
 export const wants = ({ country: c = "", cause: k = "" }) => (i) => (!c || i.country === c) && (!k || (k === "ai" ? i.ai !== "none" : k === "group" ? !!i.group : false));
 export const oldest = (now) => new Date(now - DAYS * 864e5).toISOString().slice(0, 10);
@@ -29,7 +29,7 @@ export function calendar(list, filter, { now = Date.now() }) {
   for (const i of list) if (i.date >= from && wants(filter)(i)) days.set(i.date, [...(days.get(i.date) || []), i]);
   const event = (uid, date, rev, changed, title, body, url) => ["BEGIN:VEVENT", `UID:${uid}@${HOST}`, `DTSTAMP:${stamp(changed)}`, `LAST-MODIFIED:${stamp(changed)}`, ...(rev == null ? [] : [`SEQUENCE:${rev}`]),
     `DTSTART;VALUE=DATE:${plain(date)}`, `DTEND;VALUE=DATE:${next(date)}`, `SUMMARY:${esc(title)}`, `DESCRIPTION:${esc(body)}`, `URL:${url}`, "TRANSP:TRANSPARENT", "CLASS:PUBLIC", "STATUS:CONFIRMED", "END:VEVENT"];
-  const page = (d) => `https://${HOST}/${(filter.country || "").toLowerCase()}#${d}`;
+  const page = (d) => `https://${HOST}/${(filter.country || "all").toLowerCase()}#${d}`;
   const events = [...days].sort((a, b) => b[0].localeCompare(a[0])).flatMap(([date, all]) => {
     all.sort((a, b) => (b.ai !== "none") - (a.ai !== "none") || !!b.logo - !!a.logo || a.org.localeCompare(b.org));
     if (all.length <= MOST) return all.map((i) => event(i.id, date, i.rev, i.changed, `${i.org}: cyber attack`,

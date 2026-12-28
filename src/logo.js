@@ -1,5 +1,6 @@
-// Logos: copy once, serve our own copy. Nothing on the site loads a picture from somebody else's server.
-import { normalOrg, publicUrl } from "../public/validate.js";
+// Logos. One that Wikimedia or Have I Been Pwned hosts is shown from there. One from any other site is copied once, and
+// our own copy is served, so a site we don't know never learns who visits this one and can't swap the picture.
+import { hostedLogo, normalOrg, publicUrl } from "../public/validate.js";
 import { markDirty } from "./entries.js";
 
 const MAX = 200 * 1024, HOPS = 3, TIMEOUT = 6000;
@@ -90,6 +91,23 @@ export async function dropLogo(env, id) {
   await env.DATA.delete("logo:" + id);
 }
 
+/** What to store for a logo address: the address itself when a trusted site hosts it, otherwise a note to copy it. */
+export function placeLogo(address) {
+  const url = wikimediaPng(address);
+  return !url ? "" : hostedLogo(url) || "copy:" + url;
+}
+/** Does what the review command left as a note: copies a logo from another site, or deletes the copy of a taken-down entry. */
+export async function settleLogos(env, { fetcher = fetch } = {}) {
+  const { results } = await env.DB.prepare("SELECT id, date, logo FROM incidents WHERE logo = 'drop' OR logo LIKE 'copy:%' LIMIT 10").all();
+  for (const r of results) {
+    let logo = "";
+    if (r.logo === "drop") await dropLogo(env, r.id);
+    else try { logo = await keepLogo(env, r.id, await copyLogo(r.logo.slice(5), { fetcher, agent: env.AGENT })); } catch (e) { console.warn("A logo wasn't copied:", e.message); }
+    await env.DB.batch([env.DB.prepare("UPDATE incidents SET logo = ? WHERE id = ? AND logo = ?").bind(logo, r.id, r.logo), ...markDirty(env, r.date)]);
+  }
+  return results.length;
+}
+
 // ---- Logos nobody pasted ----
 const quote = (s) => JSON.stringify(s.replace(/[\\"]/g, "")).slice(0, 160);
 /** Asks Wikidata for organisations with exactly this name, a logo and a country. */
@@ -108,10 +126,10 @@ export function pickLogos(orgs, bindings) {
 }
 
 /** Looks up logos for a few organisations a run. Only files that Wikimedia Commons marks as public domain or CC0 are used. */
-export async function findLogos(env, { fetcher = fetch, now = Date.now(), most = 8 } = {}) {
+export async function findLogos(env, { fetcher = fetch, now = Date.now() } = {}) {
   await env.DB.prepare("INSERT OR IGNORE INTO orgs (org_key, country, org) SELECT org_key, country, max(org) FROM incidents WHERE logo = '' AND gone = '' AND country != 'ZZ' GROUP BY org_key, country").run();
   const { results: orgs } = await env.DB.prepare("SELECT * FROM orgs WHERE logo = '' AND tried < ? ORDER BY tried, rowid DESC LIMIT 40").bind(new Date(now - 60 * 864e5).toISOString()).all();
-  let copied = 0;
+  let found = 0;
   if (orgs.length) {
     const ask = async (url) => { const r = await fetcher(url, { signal: AbortSignal.timeout(20_000), headers: { accept: "application/json", "user-agent": env.AGENT } }); if (!r.ok) throw new Error(`${new URL(url).hostname} answered ${r.status}`); return r.json(); };
     const answer = await ask("https://query.wikidata.org/sparql?format=json&query=" + encodeURIComponent(wikidataQuery(orgs.map((o) => o.org))));
@@ -125,18 +143,12 @@ export async function findLogos(env, { fetcher = fetch, now = Date.now(), most =
       }
     }
     for (const o of orgs) {
-      const address = free.get(picks.get(o.org_key + "|" + o.country));
-      if (address && copied >= most) continue; // next run
-      let logo = "";
-      if (address) try {
-        const id = "o-" + [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(o.org_key + "|" + o.country)))].slice(0, 10).map((b) => b.toString(16).padStart(2, "0")).join("");
-        logo = await keepLogo(env, id, await copyLogo(address, { fetcher, agent: env.AGENT })); copied++;
-      } catch (e) { console.warn("No logo for one organisation:", e.message); }
+      const logo = hostedLogo(wikimediaPng(free.get(picks.get(o.org_key + "|" + o.country)) || "")); if (logo) found++;
       await env.DB.prepare("UPDATE orgs SET logo = ?, tried = ? WHERE org_key = ? AND country = ?").bind(logo, new Date(now).toISOString(), o.org_key, o.country).run();
     }
   }
   // Give every entry without a logo the one its organisation has by now.
   const { results: want } = await env.DB.prepare("SELECT i.id, i.date, o.logo FROM incidents i JOIN orgs o USING (org_key, country) WHERE i.logo = '' AND o.logo != '' LIMIT 100").all();
   if (want.length) await env.DB.batch([...want.map((w) => env.DB.prepare("UPDATE incidents SET logo = ? WHERE id = ?").bind(w.logo, w.id)), ...markDirty(env, ...want.map((w) => w.date))]);
-  return { looked: orgs.length, copied };
+  return { looked: orgs.length, found };
 }

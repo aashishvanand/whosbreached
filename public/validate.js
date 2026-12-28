@@ -1,6 +1,6 @@
 // Shared by the browser and the Worker. Everything here treats its input as hostile.
 export const KINDS = ["attack", "detected"]; // what an earlier day was, when it is known
-export const STATUSES = ["confirmed", "reported", "claimed", "denied"];
+export const STATUSES = ["confirmed", "verified", "reported", "claimed", "denied"]; // verified: Have I Been Pwned checked the data
 export const LEVELS = ["none", "claimed", "confirmed"];
 
 // ISO 3166-1 alpha-2 codes, plus XK (Kosovo). Names come from Intl.DisplayNames.
@@ -35,6 +35,14 @@ export function publicUrl(value) {
   for (const key of [...url.searchParams.keys()]) if (TRACKING.test(key)) url.searchParams.delete(key);
   url.hash = "";
   return url.href;
+}
+
+/** A logo that a trusted site hosts itself, so it needs no copy here. The page's security policy names the same two sites. */
+export const LOGO_HOSTS = ["logos.haveibeenpwned.com", "upload.wikimedia.org"];
+export function hostedLogo(value) {
+  const url = publicUrl(value); if (!url) return "";
+  const { hostname, pathname, search } = new URL(url);
+  return LOGO_HOSTS.includes(hostname) && !search && /^\/[\w./%()',!&+-]+\.(png|jpe?g|webp|gif)$/i.test(pathname) ? url : "";
 }
 
 /** YYYY-MM-DD that is a real day, not before 2000 and not after `today`. */

@@ -4,24 +4,27 @@ import FIRST from "../data/incidents.json" with { type: "json" };
 
 export const toIncident = (r) => ({
   id: r.id, org: r.org, country: r.country, date: r.date, started: r.started, startedKind: r.started_kind, status: r.status,
-  ai: r.ai, group: r.grp, groupStatus: r.grp_status, summary: r.summary, sources: JSON.parse(r.sources), logo: r.logo,
+  ai: r.ai, group: r.grp, groupStatus: r.grp_status, summary: r.summary, sources: JSON.parse(r.sources), logo: /^(copy:|drop$)/.test(r.logo) ? "" : r.logo, // those two are notes to the Worker
   ...(r.record ? { record: r.record } : {}), ...(r.origin === "feed" ? { auto: true } : r.origin === "news" ? { headline: true } : {}), rev: r.rev, changed: r.changed,
 });
 export const monthOf = (date) => date.slice(0, 7);
 export const markDirty = (env, ...dates) => [...new Set(dates.map(monthOf))].map((m) => env.DB.prepare("INSERT OR IGNORE INTO dirty (month) VALUES (?)").bind(m));
 
-const COLUMNS = ["id", "org", "org_key", "country", "date", "started", "started_kind", "status", "ai", "grp", "grp_status", "summary", "sources", "logo", "origin", "record", "rev", "changed"];
+export const COLUMNS = ["id", "org", "org_key", "country", "date", "started", "started_kind", "status", "ai", "grp", "grp_status", "summary", "sources", "logo", "origin", "record", "rev", "changed"];
 /** Statements that add one checked entry and mark its month for publishing. */
 export function add(env, id, v, { origin, record = null, logo = "", now = Date.now() }) {
   const row = [id, v.org, normalOrg(v.org), v.country, v.date, v.started, v.startedKind, v.status, v.ai, v.group, v.groupStatus, v.summary, JSON.stringify(v.sources), logo, origin, record, 0, new Date(now).toISOString()];
   return [env.DB.prepare(`INSERT INTO incidents (${COLUMNS.join(", ")}) VALUES (${COLUMNS.map(() => "?").join(", ")})`).bind(...row), ...markDirty(env, v.date)];
 }
 
-/** The same organisation in the same country within 45 days counts as the same attack. */
+/**
+ * The same organisation in the same country within 45 days counts as the same attack. Have I Been Pwned can list one
+ * long after it happened, so for its entries the day of the attack counts too.
+ */
 export const near = (a, b) => Math.abs(Date.parse(a) - Date.parse(b)) <= 45 * 864e5;
 export async function sameAttack(env, org, country, date) {
   const { results } = await env.DB.prepare("SELECT * FROM incidents WHERE org_key = ?1 AND (country = ?2 OR country = 'ZZ' OR ?2 = 'ZZ')").bind(normalOrg(org), country).all();
-  return results.filter((r) => near(r.date, date));
+  return results.filter((r) => near(r.date, date) || (r.origin === "hibp" && r.started && near(r.started, date)));
 }
 
 /** "Casio" and "Casio Computer", "KFC Japan" and "KFC Holdings Japan": one name's words all stand in the other, in order. */
@@ -51,16 +54,20 @@ export async function firstEntries(env) {
 
 /**
  * Rewrites the published copy of every month that changed. The database is the source, so a write that is lost or
- * lands late is put right by the next run. A month is only cleared from the list after KV accepted it.
+ * lands late is put right by the next run. A month that KV didn't accept goes back on the list.
  */
-export async function publish(env, now = Date.now()) {
-  const { results: dirty } = await env.DB.prepare("SELECT month FROM dirty ORDER BY month DESC LIMIT 24").all();
-  for (const { month } of dirty) {
-    await env.DB.prepare("DELETE FROM dirty WHERE month = ?").bind(month).run(); // first, so a change made meanwhile marks it again
+export async function publish(env) {
+  let done = 0;
+  for (let n = 0; n < 8; n++) { // forty months at a time, so that years of history go out in one run and with few questions
+    const { results } = await env.DB.prepare("SELECT month FROM dirty ORDER BY month DESC LIMIT 40").all(); if (!results.length) break;
+    const some = results.map((r) => r.month), list = JSON.stringify(some);
+    await env.DB.prepare("DELETE FROM dirty WHERE month IN (SELECT value FROM json_each(?))").bind(list).run(); // first, so a change made meanwhile marks it again
     try {
-      const { results } = await env.DB.prepare("SELECT * FROM incidents WHERE date >= ? AND date < ? AND gone = '' ORDER BY date DESC, org").bind(month + "-01", month + "-32").all();
-      await env.DATA.put("month:" + month, JSON.stringify(results.map(toIncident)));
-    } catch (e) { await env.DB.batch(markDirty(env, month + "-01")); throw e; }
+      const { results: rows } = await env.DB.prepare("SELECT * FROM incidents WHERE substr(date, 1, 7) IN (SELECT value FROM json_each(?)) AND gone = '' ORDER BY date DESC, org").bind(list).all();
+      const byMonth = new Map(some.map((m) => [m, []])); for (const r of rows) byMonth.get(monthOf(r.date)).push(toIncident(r));
+      await Promise.all([...byMonth].map(([m, l]) => env.DATA.put("month:" + m, JSON.stringify(l))));
+    } catch (e) { await env.DB.batch(markDirty(env, ...some)); throw e; }
+    done += some.length;
   }
   const [{ results: months }, { results: places }, feed] = await Promise.all([
     env.DB.prepare("SELECT substr(date, 1, 7) AS month, count(*) AS n FROM incidents WHERE gone = '' GROUP BY 1 ORDER BY 1").all(),
@@ -69,5 +76,5 @@ export async function publish(env, now = Date.now()) {
   ]);
   const index = JSON.stringify({ months: Object.fromEntries(months.map((m) => [m.month, m.n])), countries: Object.fromEntries(places.map((p) => [p.country, p.n])), checked: feed?.ok_at || "" });
   if (index !== await env.DATA.get("index")) await env.DATA.put("index", index);
-  return dirty.length;
+  return done;
 }

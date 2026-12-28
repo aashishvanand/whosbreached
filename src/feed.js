@@ -9,7 +9,7 @@ const ID = /^INC-\d{4}-\d{1,7}$/;
 const GOOD = { confirmed: "confirmed", reported: "reported", disputed: "denied" }; // "claimed" means only the attacker says so: never published by itself
 
 // Leak sites and trackers of leak sites are never linked. Google News links are redirects, so they can't be checked.
-const NEVER = /(^|\.)(ransomlook\.io|ransomware\.live|ransomfeed\.it|ransom-db\.com|breachforums\.\w+|darkforums\.\w+|t\.me|telegram\.\w+|pastebin\.com|news\.google\.com)$/;
+export const NEVER = /(^|\.)(ransomlook\.io|ransomware\.live|ransomfeed\.it|ransom-db\.com|breachforums\.\w+|darkforums\.\w+|t\.me|telegram\.\w+|pastebin\.com|news\.google\.com)$/;
 const LAST = /(^|\.)(frenchbreaches\.com|bonjourlafuite\.eu\.org|fuitesinfos\.fr|haveibeenpwned\.com|breachnews\.com|x\.com|twitter\.com|reddit\.com|facebook\.com|linkedin\.com)$/;
 const NOBODY = /^(un(named|disclosed|identified|known)|multiple|several|various|many|some|dozens|hundreds|thousands|customers|users|clients|an? )\b/i;
 const GROUP = /\b(customers|users|clients|subsidiaries|companies|organi[sz]ations|think tanks|repositories|packages|victims)$/i;
@@ -70,30 +70,33 @@ async function getJson(fetcher, url, env) {
   return JSON.parse(body);
 }
 
+/** Links in the first list, then those of the second that fit: five at most, none twice. */
+export const mergeSources = (first, more) => { const all = [...first]; for (const s of more) if (all.length < 5 && !all.some((x) => x.url === s.url)) all.push(s); return all; };
+const isHibp = (s) => s.url.startsWith("https://haveibeenpwned.com/Breach/"); // this link is how that reader knows the attack is listed
 const FIELDS = ["org", "country", "date", "started", "started_kind", "status", "ai", "grp", "grp_status", "summary", "sources"];
 async function save(env, record, v, now) {
   const mine = await env.DB.prepare("SELECT * FROM incidents WHERE record = ?").bind(record).first();
   if (!mine) {
-    // An entry made from a headline: the feed's record knows more, so it takes that entry over and keeps its link and day.
-    const news = [...await sameAttack(env, v.org, v.country, v.date), ...await nearlySame(env, v.org, v.country, v.date, "AND origin = 'news'")].find((r) => r.origin === "news" && !r.record);
-    if (news) {
-      const sources = [...v.sources]; for (const s of JSON.parse(news.sources)) if (sources.length < 5 && !sources.some((x) => x.url === s.url)) sources.push(s);
-      const date = news.date < v.date ? news.date : v.date, started = v.started && v.started <= date ? v.started : "";
-      const row = [v.org, v.country, date, started, started ? v.startedKind : "", v.status, v.ai === "none" ? news.ai : v.ai, v.group, v.groupStatus, v.summary, JSON.stringify(sources)];
-      await env.DB.batch([env.DB.prepare(`UPDATE incidents SET ${FIELDS.map((f) => f + " = ?").join(", ")}, org_key = ?, origin = 'feed', record = ?, rev = rev + 1, changed = ? WHERE id = ?`).bind(...row, normalOrg(v.org), record, new Date(now).toISOString(), news.id), ...markDirty(env, news.date, date)]);
-      return "took over a headline";
+    // An entry made from a headline or from Have I Been Pwned: the feed's record knows more, so it takes that entry over
+    // and keeps its links and the earlier day.
+    const thin = [...await sameAttack(env, v.org, v.country, v.date), ...await nearlySame(env, v.org, v.country, v.date, "AND origin IN ('news', 'hibp')")].find((r) => r.origin === "hibp" || (r.origin === "news" && !r.record));
+    if (thin) {
+      const links = JSON.parse(thin.sources), sources = mergeSources(mergeSources(v.sources, links.filter(isHibp)), links);
+      const date = thin.date < v.date ? thin.date : v.date, started = [v.started, thin.started].find((d) => d && d <= date) || "";
+      const row = [v.org, v.country === "ZZ" ? thin.country : v.country, date, started, started ? v.startedKind || thin.started_kind : "", v.status, v.ai === "none" ? thin.ai : v.ai, v.group, v.groupStatus, v.summary, JSON.stringify(sources)];
+      await env.DB.batch([env.DB.prepare(`UPDATE incidents SET ${FIELDS.map((f) => f + " = ?").join(", ")}, org_key = ?, origin = 'feed', record = ?, gone = CASE gone WHEN 'person' THEN gone ELSE '' END, rev = rev + 1, changed = ? WHERE id = ?`).bind(...row, normalOrg(v.org), record, new Date(now).toISOString(), thin.id), ...markDirty(env, thin.date, date)]);
+      return "took over a thinner entry";
     }
     // Someone may have added the same attack by hand: keep their words, add the feed's links, don't list it twice.
     const twin = (await sameAttack(env, v.org, v.country, v.date)).find((r) => r.origin === "person" && !r.record);
     if (!twin) { await env.DB.batch(add(env, record.toLowerCase(), v, { origin: "feed", record, now })); return "added"; }
-    const sources = JSON.parse(twin.sources);
-    for (const s of v.sources) if (sources.length < 5 && !sources.some((x) => x.url === s.url)) sources.push(s);
+    const sources = mergeSources(JSON.parse(twin.sources), v.sources);
     const first = v.date < twin.date && v.date >= twin.started ? v.date : twin.date; // the earlier report wins
     await env.DB.batch([env.DB.prepare("UPDATE incidents SET record = ?, sources = ?, date = ?, rev = rev + 1, changed = ? WHERE id = ?").bind(record, JSON.stringify(sources), first, new Date(now).toISOString(), twin.id), ...markDirty(env, twin.date, first)]);
     return "joined";
   }
   if (mine.origin === "person" || mine.gone === "person") return "kept"; // a person's words and take-downs win
-  const next = [v.org, v.country, v.date, v.started, v.startedKind, v.status, v.ai, v.group, v.groupStatus, v.summary, JSON.stringify(v.sources)];
+  const next = [v.org, v.country, v.date, v.started, v.startedKind, v.status, v.ai, v.group, v.groupStatus, v.summary, JSON.stringify(mergeSources(v.sources, JSON.parse(mine.sources).filter(isHibp)))];
   if (!mine.gone && FIELDS.every((f, n) => mine[f] === next[n])) return "same";
   await env.DB.batch([
     env.DB.prepare(`UPDATE incidents SET ${FIELDS.map((f) => f + " = ?").join(", ")}, org_key = ?, gone = '', rev = rev + 1, changed = ? WHERE id = ?`).bind(...next, normalOrg(v.org), new Date(now).toISOString(), mine.id),
