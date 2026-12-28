@@ -54,7 +54,7 @@ It runs every 15 minutes. Each step stands alone, so one that fails doesn't stop
 
 | The headline | What happens |
 | --- | --- |
-| The organisation itself confirms or discloses an attack | It is published as confirmed |
+| The organisation itself confirms or discloses an attack, and nothing in the headline casts doubt on it | It is published as confirmed |
 | Says that a named organisation was hit, and a second outlet says the same | It is published as not confirmed by the organisation |
 | Says so, but only one outlet has it | It waits for a reviewer |
 | Is about what followed ("X cyberattack prompts…") or is unclear | It waits for a reviewer |
@@ -95,7 +95,8 @@ sequenceDiagram
 
 - The reader gets no message about the outcome. The form asks for no name or email address.
 - The owner gets an email that a report has arrived, with the organisation's name and none of the reader's own words. The rest shows on running `npm run review`.
-- No IP address is stored. The daily limit uses a salted hash that changes every day.
+- No IP address is stored. The daily limit uses a salted hash that changes every day, and Cloudflare's log of each request is off (`invocation_logs` in `wrangler.jsonc`).
+- Turnstile and a limit per minute come before the database, so a flood of reports doesn't use it up.
 - The site itself can't publish, change or take down anything on request. That takes the owner's Cloudflare login, so there is no reviewer key to guess or steal.
 - The queue holds 500 reports at most.
 - A published entry reaches visitors with the next update, within 15 minutes, once the short-lived caches run out.

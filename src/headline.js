@@ -73,10 +73,23 @@ function who(words, title) {
 const PLAIN_GAP = /^(its?|an?|the|new|another|second|third|fourth|recent|major|massive|large|big|customer|employee|user|patient|personal|third-party|internal|network|suspected|cyber|data|security)$/i;
 const capitals = (s) => s.split(" ").some((x) => /^[A-Z]/.test(x) && !/^(AI|AI-\w+|IT|API|VPN|SMS|AWS|January|February|March|April|May|June|July|August|September|October|November|December)$/.test(x));
 
+// To publish by itself, a headline has to be plain to its last word. Words are listed that may follow the attack, not the
+// ones that may not: "confirms data breach affecting 2 million" says what happened, but "confirms data breach claims are
+// false", "... scam emails" or "... response tool" turns it around, and nobody can list every way to do that.
+const EFFECT = String.raw`(?:affect|impact|expos|compromis|disrupt|hit|leak)(?:s|ed|ing|es|ting)?`;
+const GOES_ON = new RegExp(String.raw`^\s*(?:$|[,:;]?\s*(?:(?:is|has|that|which|that has|which has) )?${EFFECT}\b|[,;]?\s*(?:after|following|as|and|&|by|in (?:the |a |an )?(?:cyber|hack|ransom|data|security|breach|attack)|of (?=\d))|, (?=\d))`, "i");
+const HARMED = new RegExp(String.raw`^\s*,?\s*(?:(?:that|which) (?:has )?)?${EFFECT}\b`, "i"); // a warning can be about attacks in general, so it has to say whom this one touched
+// Anywhere in the headline, these say that it may not have happened, or that it is about something else.
+const DOUBT = /\b(no|not|never|none|without|false\w*|fake\w*|untrue|baseless|unfounded|rumou?rs?|scams?|fraudsters?|attempt(s|ed)?|tried|fail(s|ed)?|unsuccessful\w*|foil(s|ed)|thwart(s|ed)|block(s|ed)|prevent(s|ed)|avert(s|ed)|stopp?(s|ed)|repel(s|led)|plans?|planning|strateg(y|ies)|tools?|readiness|preparedness|response|training|awareness|test(s|ed|ing)?|risks?|warnings?)\b|n't\b/i;
+// "Heathrow confirms security incident after man climbs fence": without one of these it may not be about computers.
+const DIGITAL = /\b(cyber\S*|data|hack\w*|ransom\w*|malware|info|information|records|accounts?|users?|customers?|passwords?|networks?|online|IT|AI)\b/i;
+
 const spot = (h) => new RegExp(` in (${PLACES.map(([w]) => w.replaceAll(".", "\\.")).join("|")})(?=$|[,;:]| after| as)`).exec(h)?.[1]; // "... cyber incident in Australia"
 /** Reads the headline, then fills in a country that stands at the end of it. */
 export function readHeadline(raw, now = Date.now()) {
-  const r = read(raw, now), at = r.country === "ZZ" && spot(text(raw, 300));
+  let r = read(raw, now);
+  if ((r.sure || r.plain) && (DOUBT.test(raw.replace(r.org, " ").replaceAll("’", "'")) || !DIGITAL.test(raw))) r = { org: r.org, country: r.country, status: "reported", sure: false };
+  const at = r.country === "ZZ" && spot(text(raw, 300));
   return at ? { ...r, country: PLACE.get(at.toLowerCase()) } : r;
 }
 
@@ -95,13 +108,14 @@ function read(raw, now) {
     const it = who(m[1], title); if (!it) return { skip: "no clear name" };
     const [, , gap, rest] = m;
     if (/^\s+(at|on|against|targeting)\b/i.test(rest) || /^\s+(of|in|involving)\s+(?!the\b)\p{Lu}/u.test(title ? "" : rest)) return { ...it, status: "reported", sure: false };
-    const sure = !UNSURE.test(m[1] + " " + gap) && !(n > 0 && UNSURE.test(h)) && !TELLS.test(it.org) && (title || !capitals(gap)) && (!title || gap.split(" ").every((x) => !x || PLAIN_GAP.test(x))) && !/\bold\b/i.test(gap);
+    const sure = !UNSURE.test(m[1] + " " + gap) && !(n > 0 && UNSURE.test(h)) && !TELLS.test(it.org) && (title || !capitals(gap)) && (!title || gap.split(" ").every((x) => !x || PLAIN_GAP.test(x))) && !/\bold\b/i.test(gap)
+      && !/s$/i.test(h.slice(0, h.length - rest.length)) && (n === 1 ? HARMED : GOES_ON).test(rest); // several attacks are a trend, not one to list
     return { ...it, status: sure ? "confirmed" : "reported", sure };
   }
   const said = SAID.exec(h);
   if (said) {
     const it = who(said[1], title); if (!it) return { skip: "no clear name" };
-    const sure = !UNSURE.test(h) && !TELLS.test(it.org) && !/^\s+(at|from|by)\b/i.test(said[2]) && /\b(breach|hack\w*|cyber\S*|attack\w*|ransomware|stolen|intrusion)\b/i.test(h);
+    const sure = !UNSURE.test(h) && !TELLS.test(it.org) && GOES_ON.test(said[2]) && !/^\s+by\b/i.test(said[2]) && /\b(breach|hack\w*|cyber\S*|attack\w*|ransomware|stolen|intrusion)\b/i.test(h);
     return { ...it, status: sure ? "confirmed" : "reported", sure };
   }
   for (const [rule, at] of [[HIT, 1], [THEIRS, 1], [WITHIN, 1], [AT, 1], [NOUN, 1], [AFTER, 1]]) {
