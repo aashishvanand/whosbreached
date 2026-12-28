@@ -16,9 +16,15 @@ export const NEVER = /(^|\.)(ransomlook\.io|ransomware\.live|ransomfeed\.it|rans
 const LAST = /(^|\.)(frenchbreaches\.com|bonjourlafuite\.eu\.org|fuitesinfos\.fr|haveibeenpwned\.com|breachnews\.com|x\.com|twitter\.com|reddit\.com|facebook\.com|linkedin\.com)$/;
 const NOBODY = /^(un(named|disclosed|identified|known)|multiple|several|various|many|some|dozens|hundreds|thousands|customers|users|clients|an? )\b/i;
 const GROUP = /\b(customers|users|clients|subsidiaries|companies|organi[sz]ations|think tanks|repositories|packages|victims)$/i;
-const ACCIDENT = /\b(human error|by mistake|mistakenly|inadvertent(ly)?|accidental(ly)?|clerical|sent to the wrong|wrong (attachment|recipient|address)|administrative error|lost (laptop|usb|device|documents?))\b/i;
+const ACCIDENT = /\b(human error|by mistake|mistakenly|inadvertent(ly)?|accidental(ly)?|clerical|sent to the wrong|wrong (attachment|recipient|address)|administrative error|lost (laptop|usb|device|documents?)|faulty (\S+ )?(mailing|email) (script|list|system))\b/i;
 const STRONG = /\b(attack(ed|ers?)?|cyber-?attacks?|hack(ed|ers?|ing)|intru(der|ders|sion|sions)|exploited|ransomware|malware|phishing)\b/i;
 const HOSTILE = /\b(attack(s|ed|ers?)?|cyber-?attacks?|hack(s|ed|ers?|ing)?|intru(der|ders|sion|sions)|unauthori[sz]ed|ransomware|malware|malicious|phishing|stole|stolen|breached|compromised|exploit(s|ed)?|hijack(ed)?|extort\w*|third party (had )?(accessed|gained)|outside party|cybersecurity incident|cyber incident|breach|leak site|forum|third party|taken|copied|espionage|suspicious)\b/i;
+
+// Records made from a register of breach notices alone. Many notices are about a lost letter or a wrong address, so one
+// counts only when the register itself gives an attack as the cause.
+const REGISTER = /built from the regulators?'? registers? alone/i, CAUSE = /registers? gives? the cause as (.+?)\.(?:\s|$)/i, ATTACK = /hack|ransom|malware|phish|cyber-?\s?attack|intrusion|skimm/i;
+// Records that rest on a gang's own listing, even when they are marked as confirmed, unless somebody else speaks too.
+const LISTED = /\b(?:named|listed|posted|appeared) (?:on|by) .{0,80}(?:leak|extortion|ransomware|site|blog)|RansomLook/i, SPOKE = /\b(?:confirmed|said|told|notified|disclosed|acknowledged|announced|reported (?:the|a|that)|according to|statement)\b/i;
 
 /** Cuts at the end of a sentence, or of a clause when the first sentence is too long. */
 export function shorten(s, max = 420) {
@@ -74,6 +80,8 @@ export function toEntry(r, now = Date.now(), home = "") {
   const causes = (r.classification.causes || []).join(" ");
   const loose = r.classification.vector === "misconfiguration" || r.classification.impact === "exposure"; // data left open, unless someone went in
   if (/ICE-[56]\d\d/.test(causes) || r.classification.actorType === "insider" || r.classification.vector === "insider" || (ACCIDENT.test(words) && !STRONG.test(words)) || (loose && !HOSTILE.test(words))) return skip("not an attack");
+  if (REGISTER.test(summary) && !ATTACK.test(CAUSE.exec(summary)?.[1] || "")) return skip("a notice that names no attack");
+  if (LISTED.test(summary) && !SPOKE.test(summary)) return skip("only on a leak site");
   const links = [...new Set((Array.isArray(r.references) ? r.references : []).map(publicUrl).filter(Boolean))].filter((u) => !NEVER.test(new URL(u).hostname));
   links.sort((a, b) => LAST.test(new URL(a).hostname) - LAST.test(new URL(b).hostname));
   if (!links.length) return skip("no news link");
@@ -200,11 +208,11 @@ export async function readFeed(env, { fetcher = fetch, now = Date.now(), budget 
     let home = ""; if (record && GOOD[record.classification?.confidence] && placesOf(record).length > 1) { home = used < budget ? await homeOf(fetcher, record, env) : null; used++; }
     return { ...(record ? toEntry(record, now, home || "") : { skip: "missing" }), sure: home !== null };
   };
-  /** Entries read by older rules, once more. It only corrects: taking down stays with the list of changes. */
+  /** Entries read by older rules, once more, the newest first. It only corrects: taking down stays with the list of changes. */
   const again = async () => {
     const at = (await env.DB.prepare("SELECT cursor FROM feeds WHERE name = ?").bind(AGAIN).first())?.cursor || ""; if (at === `${RULES} done`) return;
     let last = at.startsWith(`${RULES} INC-`) ? at.slice(`${RULES} `.length) : "";
-    const { results } = await env.DB.prepare("SELECT record FROM incidents WHERE origin = 'feed' AND gone = '' AND record > ? ORDER BY record LIMIT ?").bind(last, budget).all();
+    const { results } = await env.DB.prepare("SELECT record FROM incidents WHERE origin = 'feed' AND gone = '' AND record < ? ORDER BY record DESC LIMIT ?").bind(last || "~", budget).all();
     const keep = (cursor) => env.DB.prepare("INSERT INTO feeds (name, cursor) VALUES (?1, ?2) ON CONFLICT (name) DO UPDATE SET cursor = ?2").bind(AGAIN, `${RULES} ${cursor}`).run();
     try {
       for (const { record } of results) {
