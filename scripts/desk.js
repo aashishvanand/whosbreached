@@ -40,16 +40,22 @@ export async function publish(env, input, { from = null, logo = "", now = Date.n
 /** One entry that shows on the site, in the form that `correct` takes back. */
 export async function entry(env, id) {
   const r = await env.DB.prepare("SELECT * FROM incidents WHERE id = ? AND gone = ''").bind(id).first();
-  return r && { id: r.id, org: r.org, country: r.country, date: r.date, started: r.started, startedKind: r.started_kind, status: r.status, ai: r.ai, group: r.grp, groupStatus: r.grp_status, summary: r.summary, sources: JSON.parse(r.sources), logo: r.logo };
+  return r && { rev: r.rev, id: r.id, org: r.org, country: r.country, date: r.date, started: r.started, startedKind: r.started_kind, status: r.status, ai: r.ai, group: r.grp, groupStatus: r.grp_status, summary: r.summary, sources: JSON.parse(r.sources), logo: r.logo };
 }
-/** Rewrites an entry. From then on it counts as written by hand, so no source changes it back. `from` is the report it settles. */
+/**
+ * Rewrites an entry. From then on it counts as written by hand, so no source changes it back. `from` is the report it
+ * settles. When the entry changed or left the site since `was` was read, nothing is saved and the report stays.
+ */
 export async function correct(env, was, input, { from = null, now = Date.now() } = {}) {
   const { value: v, errors } = checkIncident(input, now);
   if (errors) return { errors };
-  await env.DB.batch([env.DB.prepare("UPDATE incidents SET org = ?, org_key = ?, country = ?, date = ?, started = ?, started_kind = ?, status = ?, ai = ?, grp = ?, grp_status = ?, summary = ?, sources = ?, origin = 'person', rev = rev + 1, changed = ? WHERE id = ? AND gone = ''")
-    .bind(v.org, normalOrg(v.org), v.country, v.date, v.started, v.startedKind, v.status, v.ai, v.group, v.groupStatus, v.summary, JSON.stringify(v.sources), new Date(now).toISOString(), was.id),
-  ...markDirty(env, was.date, v.date), ...(from ? [env.DB.prepare("DELETE FROM suggestions WHERE id = ?").bind(from)] : [])]);
-  return { value: v };
+  const missed = { errors: { entry: "The entry changed or left the site while you were writing, so nothing was saved. Look at it again." } };
+  if ((await entry(env, was.id))?.rev !== was.rev) return missed;
+  const at = new Date(now).toISOString(), saved = "FROM incidents WHERE id = ? AND rev = ? AND changed = ? AND origin = 'person' AND gone = ''", mark = [was.id, was.rev + 1, at];
+  await env.DB.batch([env.DB.prepare("UPDATE incidents SET org = ?, org_key = ?, country = ?, date = ?, started = ?, started_kind = ?, status = ?, ai = ?, grp = ?, grp_status = ?, summary = ?, sources = ?, origin = 'person', rev = rev + 1, changed = ? WHERE id = ? AND rev = ? AND gone = ''")
+    .bind(v.org, normalOrg(v.org), v.country, v.date, v.started, v.startedKind, v.status, v.ai, v.group, v.groupStatus, v.summary, JSON.stringify(v.sources), at, was.id, was.rev),
+  ...markDirty(env, was.date, v.date), ...(from ? [env.DB.prepare(`DELETE FROM suggestions WHERE id = ? AND EXISTS (SELECT 1 ${saved})`).bind(from, ...mark)] : [])]);
+  return await env.DB.prepare(`SELECT 1 ${saved}`).bind(...mark).first() ? { value: v } : missed; // it can still change in between
 }
 /** Turns a report down. A headline is remembered for a while, so the next outlet's story doesn't bring it back. */
 export const reject = (env, id) => (id.startsWith("n-") ? env.DB.prepare("UPDATE suggestions SET body = json_set(body, '$.no', 1) WHERE id = ?") : env.DB.prepare("DELETE FROM suggestions WHERE id = ?")).bind(id).run();

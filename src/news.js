@@ -117,7 +117,7 @@ async function link(env, row, story, o, now) {
   const sources = JSON.parse(row.sources);
   if (row.gone || sources.length >= 5 || sources.some((s) => from(s.url, o))) return "already listed";
   sources.push({ url: story.url, name: o.name, date: day(iso(story.at).slice(0, 10), latestDay(now)) });
-  await env.DB.batch([env.DB.prepare("UPDATE incidents SET sources = ?, rev = rev + 1, changed = ? WHERE id = ?").bind(JSON.stringify(sources), iso(now), row.id), ...markDirty(env, row.date)]);
+  await env.DB.batch([env.DB.prepare("UPDATE incidents SET sources = ?, rev = rev + 1, changed = ? WHERE id = ? AND rev = ?").bind(JSON.stringify(sources), iso(now), row.id, row.rev), ...markDirty(env, row.date)]);
   return "link added";
 }
 

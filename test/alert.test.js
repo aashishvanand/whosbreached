@@ -40,8 +40,15 @@ test("what the reviewer corrects shows on the site, and no source changes it bac
   assert.ok((await desk.correct(env, was, { ...was, summary: "" }, { from: "c-1" })).errors); assert.ok(await env.DB.prepare("SELECT 1 FROM suggestions").first());
   assert.ok((await desk.correct(env, was, { ...was, date: "2026-11-30", status: "denied", summary: "Example Corp says that it was not attacked." }, { from: "c-1" })).value); assert.equal(await env.DB.prepare("SELECT 1 FROM suggestions").first(), null);
   await publish(env); assert.equal(await env.DATA.get("month:2026-12"), "[]"); const [shown] = JSON.parse(await env.DATA.get("month:2026-11")); assert.deepEqual([shown.status, shown.summary, shown.sources.length], ["denied", "Example Corp says that it was not attacked.", 1]);
+  const late = await desk.correct(env, was, { ...was, summary: "Written on an older version of the entry." }); assert.match(late.errors.entry, /nothing was saved/);
   feed.records.push({ ...r, summary: "Example Corp was attacked, with new wording from the feed." }); assert.deepEqual((await readFeed(env, { fetcher: feed.fetcher, now: NOW })).tally, { kept: 1 });
   assert.equal((await desk.entry(env, was.id)).status, "denied"); assert.equal(await desk.entry(env, "nope"), null);
+});
+test("a correction that comes too late saves nothing and keeps the report", async () => {
+  const env = testEnv(), id = await entry(env), was = await desk.entry(env, id); await env.DB.prepare("INSERT INTO suggestions (id, body, at) VALUES ('c-1', '{}', '2026-12-28')").run();
+  await env.DB.prepare("UPDATE incidents SET gone = 'feed', rev = rev + 1").run();
+  assert.match((await desk.correct(env, was, { ...was, summary: "Example Corp says that it was not attacked." }, { from: "c-1" })).errors.entry, /left the site/);
+  assert.ok(await env.DB.prepare("SELECT 1 FROM suggestions").first()); const r = await env.DB.prepare("SELECT * FROM incidents").first(); assert.deepEqual([r.origin, r.summary], ["feed", was.summary]);
 });
 test("the owner hears of a report once, without the reader's words or address", async () => {
   const env = mailbox(), id = await entry(env); assert.equal(await alertOwner(env), "nothing new");
@@ -60,6 +67,13 @@ test("a source that stays down is told once, and again when it works", async () 
   const later = NOW + 24 * HOUR; assert.equal(await alertOwner(env, { now: later }), "4 sources not coming in"); assert.match(env.sent[0].text, /Incident Details: The feed answered 503\. Last good check: 2026-12-27 23:00 UTC/); assert.equal(env.sent[0].text.match(/GDELT, for/g).length, 1);
   assert.equal(await alertOwner(env, { now: later + 9e5 }), "nothing new"); await at("incident-details", iso(later), "", 0);
   assert.equal(await alertOwner(env, { now: later + HOUR }), "1 source back"); assert.match(env.sent[1].text, /Working again: Incident Details\./); assert.equal(env.sent.length, 2);
+});
+test("a paused, removed or new outlet: no word of it working, and a day's patience", async () => {
+  const env = mailbox(), run = (sql) => env.DB.prepare(sql).run(), at = (h) => alertOwner(env, { now: NOW + h * HOUR }), add = (id, ok, error) => run(`INSERT INTO outlets (id, name, hosts, feed, ok_at, error) VALUES ('${id}', 'Outlet ${id}', 'x.com', 'https://x.com/${id}', '${ok}', '${error}')`);
+  await add("a", iso(NOW - 30 * HOUR), "It answered 404."); await add("b", iso(NOW - 30 * HOUR), "It answered 404."); assert.equal(await at(0), "2 sources not coming in");
+  await desk.switchOutlet(env, "a", false); await desk.removeOutlet(env, "b"); assert.equal(await at(1), "nothing new"); await desk.switchOutlet(env, "a", true); assert.equal(await at(2), "nothing new", "switched on, but not read yet");
+  await run(`UPDATE outlets SET ok_at = '${iso(NOW + 3 * HOUR)}'`); assert.equal(await at(3), "1 source back"); assert.match(env.sent.at(-1).text, /Working again: Outlet a\./);
+  await add("n", "", "It answered 404."); assert.equal(await at(3), "nothing new", "never worked, failing since now"); assert.equal(await at(26), "nothing new"); assert.equal(await at(27.5), "2 sources not coming in".replace("2 sources", "1 source")); assert.match(env.sent.at(-1).text, /Outlet n: It answered 404\. Last good check: never/);
 });
 test("off without an address, and a message that can't be sent is tried again", async () => {
   assert.equal(await alertOwner(testEnv()), "off"); assert.equal(await alertOwner(mailbox({ ALERT_TO: "" })), "off");

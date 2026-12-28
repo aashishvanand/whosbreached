@@ -84,7 +84,7 @@ Work happens on `dev`, the default branch. `prod` is what's live: a merge into i
 2. Under Compute, Email Service, Email Routing, Destination Addresses, add the address that should get them, and press the button in the mail that Cloudflare sends there. Emails to a confirmed address are free.
 3. Add that address to the Worker as the Secret `ALERT_TO`. It belongs there and not in this repository, which is public.
 
-They come from `alerts@whosbreached.com`, one at most for each update. A list counts as down after two hours (Incident Details) or twelve (Have I Been Pwned, which is read every six), and a news outlet after a day. If an email can't be sent, `npm run review` says why.
+They come from `alerts@whosbreached.com`, one at most for each update. A list counts as down after two hours (Incident Details) or twelve (Have I Been Pwned, which is read every six), and a news outlet after a day. One that you pause or remove is dropped without a word. If an email can't be sent, `npm run review` says why.
 
 The KV store and the database already exist, and `wrangler.jsonc` holds their ids. A deploy connects the domains named there and starts the schedule, and the Worker makes its own tables the first time it runs. The first update comes within 15 minutes or so, and the first fill takes several hours, because each run asks the feed for a few entries at a time.
 

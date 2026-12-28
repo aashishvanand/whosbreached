@@ -120,8 +120,8 @@ export async function readHibp(env, { fetcher = fetch, now = Date.now(), smalles
         Object.assign(twin, { sources, logo }); months.push(twin.date); count("joined");
       }
     }
-    for (let n = 0; n < rows.length; n += 200) work.push(env.DB.prepare(`INSERT INTO incidents (${COLUMNS.join(", ")}) SELECT ${COLUMNS.map((c) => `json_extract(value, '$.${c}')`).join(", ")} FROM json_each(?) WHERE true ON CONFLICT (id) DO UPDATE SET ${[...DATA, "org_key", "changed"].map((c) => `${c} = excluded.${c}`).join(", ")}, gone = '', rev = rev + 1`).bind(JSON.stringify(rows.slice(n, n + 200))));
-    for (const r of leaving) { work.push(env.DB.prepare("UPDATE incidents SET gone = 'feed', rev = rev + 1, changed = ? WHERE id = ?").bind(at, r.id)); count("removed"); }
+    for (let n = 0; n < rows.length; n += 200) work.push(env.DB.prepare(`INSERT INTO incidents (${COLUMNS.join(", ")}) SELECT ${COLUMNS.map((c) => `json_extract(value, '$.${c}')`).join(", ")} FROM json_each(?) WHERE true ON CONFLICT (id) DO UPDATE SET ${[...DATA, "org_key", "changed"].map((c) => `${c} = excluded.${c}`).join(", ")}, gone = '', rev = rev + 1 WHERE incidents.origin = 'hibp' AND incidents.gone != 'person'`).bind(JSON.stringify(rows.slice(n, n + 200))));
+    for (const r of leaving) { work.push(env.DB.prepare("UPDATE incidents SET gone = 'feed', rev = rev + 1, changed = ? WHERE id = ? AND origin = 'hibp' AND gone = ''").bind(at, r.id)); count("removed"); }
     await env.DB.batch([...work, env.DB.prepare("INSERT OR IGNORE INTO dirty (month) SELECT value FROM json_each(?)").bind(JSON.stringify([...new Set(months.map(monthOf))])), env.DB.prepare("UPDATE feeds SET cursor = ?1, ok_at = ?1, error = '', fails = 0 WHERE name = ?2").bind(at, NAME)]);
     return { tally };
   } catch (e) {

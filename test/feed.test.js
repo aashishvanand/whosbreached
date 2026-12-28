@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFeed, shorten, toEntry } from "../src/feed.js";
+import { branchOf, readFeed, shorten, toEntry } from "../src/feed.js";
 import { usedAI } from "../src/ai.js";
 import { firstEntries, publish } from "../src/entries.js";
 import { testEnv, testFeed, record } from "./help/env.js";
@@ -108,6 +108,7 @@ test("a confirmed attack shows what the organisation said, not only the group's 
   const r = record({ victim: { name: "Kenya Airways", countries: ["KE"] }, title: "Kenya Airways contains intrusion after Everest claims data theft", summary: `Kenya Airways was named on the Everest data-leak site on 10 December 2026, the group claiming 244 GB of files.${filler} The airline has not confirmed the figure. On 11 December the airline said it had detected and contained unauthorised activity at 5:28 a.m. EAT on an internal platform.` });
   const said = toEntry(r, NOW).entry.summary;
   assert.equal(said, "Kenya Airways contains intrusion after Everest claims data theft. On 11 December the airline said it had detected and contained unauthorised activity at 5:28 a.m. EAT on an internal platform.");
+  const byName = { ...r, summary: r.summary.replace("2026, the group", "2026. Everest said it took 244 GB, the group"), actors: [{ name: "Everest" }] }; assert.match(toEntry(byName, NOW).entry.summary, /On 11 December the airline said/, "a gang that speaks by its name is still the gang");
   assert.match(toEntry({ ...r, classification: { ...r.classification, confidence: "reported" } }, NOW).entry.summary, /^Kenya Airways was named on the Everest/, "the label says that it isn't confirmed, so the claim may lead");
   const denied = toEntry(record({ victim: { name: "State Bank" }, title: "State Bank denies breach", classification: { confidence: "disputed" }, summary: `A forum user claimed to hold State Bank files.${filler} State Bank said it investigated and found no evidence of a breach.` }), NOW).entry;
   assert.equal(denied.status, "denied"); assert.match(denied.summary, /found no evidence of a breach\.$/);
@@ -119,6 +120,12 @@ test("an attack on several countries stands under the organisation's own", async
   const many = ["NO", "FI", "NL", "DK", "CH", "BE"]; assert.equal(await at(many, { "ORG-51667.json": org({ id: "ORG-51667", country: "NO" }) }), "ZZ");
   assert.equal(await at(many, { "ORG-51667.json": org({ id: "ORG-51667", country: "NO", registry: [{ country: "SE", status: "accepted" }, { country: "FI", status: "pending" }] }) }), "SE");
   const branch = { "ORG-51667.json": org({ id: "ORG-51667", country: "TW", registry: [{ country: "US", status: "accepted" }] }) }; assert.equal(await at(["TW", "US"], branch), "TW", "a register often names a branch");
+});
+test("an attack on one branch stands under the branch's country", async () => {
+  const jcu = (o = {}) => record({ victim: { id: "ORG-51667", name: "James Cook University", countries: ["SG", "AU"] }, title: "James Cook University: Singapore students' data accessed in cyberattack", ...o });
+  assert.equal(branchOf(jcu()), "SG"); assert.equal(branchOf(jcu({ title: "James Cook University: data accessed", summary: "It said that data of students of its Singapore campus was accessed." })), "SG");
+  assert.equal(branchOf(jcu({ title: "James Cook University: systems in Australia and Singapore attacked" })), "", "two countries named"); assert.equal(branchOf(jcu({ title: "James Cook University attacked", summary: "The Straits Times of Singapore reported it." })), "");
+  const env = testEnv({ FEED_FILES: files }), feed = testFeed([jcu()]); await readFeed(env, { fetcher: withFiles(feed, { "ORG-51667.json": org({ id: "ORG-51667", country: "AU" }) }), now: NOW }); assert.equal((await rows(env))[0].country, "SG");
 });
 test("a front page gives way to a link that tells of the attack, and an entry that was taken over keeps its news", async () => {
   const env = testEnv(), front = ["https://acme.example.com/", "https://haveibeenpwned.com/PwnedWebsites"], r = record({ victim: { name: "Acme" }, references: front }), news = "https://news.example.com/acme", page = "https://haveibeenpwned.com/Breach/Acme";
@@ -138,6 +145,14 @@ test("entries read by older rules are looked at once more, and nothing else happ
   let runs = 0, seen = 0; for (let r; runs < 9; runs++) { r = await go(); assert.ok(feed.asked.length <= 45 * (runs + 1)); if (!Object.keys(r.tally).length) break; seen += (r.tally["looked at again"] || 0) + (r.tally.corrected || 0); }
   assert.equal(runs, 2); assert.equal(seen, 61); assert.deepEqual((await rows(env, "rev > 0")).map((r) => [r.org, r.country]), [["HelloFresh", "DE"]]);
   assert.equal((await rows(env, "gone = ''")).length, 62);
+});
+test("home countries stay within a run's requests, and an unanswered one is asked again", async () => {
+  const env = testEnv({ FEED_FILES: files }), feed = testFeed(Array.from({ length: 50 }, (_, n) => record({ victim: { id: "ORG-51667", name: `Firm ${n} Ltd`, countries: ["CA", "FR"] } }))); let asked = 0, up = true;
+  const inner = withFiles(feed, { "ORG-51667.json": org({ id: "ORG-51667", country: "DE" }) }), fetcher = async (a) => { asked++; return !up && a.startsWith(files) ? new Response("", { status: 429 }) : inner(a); };
+  const go = async () => { asked = 0; const r = await readFeed(env, { fetcher, now: NOW }); assert.equal(r.error, undefined); assert.ok(asked <= 45, `${asked} requests`); return r; };
+  while ((await go()).more); assert.equal((await rows(env, "country = 'DE'")).length, 50);
+  await env.DB.prepare("DELETE FROM feeds WHERE name = 'incident-details-again'").run(); await env.DB.prepare("UPDATE incidents SET country = 'CA'").run();
+  up = false; await go(); await go(); assert.equal((await rows(env, "country = 'CA'")).length, 50); up = true; for (let n = 0; n < 4; n++) await go(); assert.equal((await rows(env, "country = 'DE'")).length, 50);
 });
 test("a headline's link goes to the attack nearest in time, and stays when the feed corrects that entry", async () => {
   const env = testEnv(), coin = (id, disclosed) => record({ victim: { name: "Coinbase", countries: ["US"] }, dates: { disclosed }, references: [`https://news.example.com/${id}`, `https://other.example.org/${id}`] }), old = coin("a", "2026-12-18"), young = coin("b", "2026-12-25");

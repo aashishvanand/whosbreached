@@ -10,25 +10,40 @@ const LISTS = { "incident-details": ["Incident Details", 2 * HOUR], hibp: ["Have
 const some = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 const when = (at) => at ? `${at.slice(0, 16).replace("T", " ")} UTC` : "never";
 
-/** The sources that have failed for longer than a hiccup: {key: [name, why, last good check]}. */
-export async function broken(env, now = Date.now()) {
+/**
+ * The sources that have failed for longer than a hiccup: {key: [name, why, last good check]}. An outlet that never
+ * worked has no last good check, so `first` keeps since when it has been failing.
+ */
+export async function broken(env, now = Date.now(), first = {}) {
   const down = {}, late = (at, most) => !at || now - Date.parse(at) > most;
   const { results: feeds } = await env.DB.prepare("SELECT name, ok_at, error, fails FROM feeds WHERE error != ''").all();
   for (const f of feeds) if (LISTS[f.name] && late(f.ok_at, LISTS[f.name][1]) && (f.ok_at || f.fails >= 4)) down[f.name] = [LISTS[f.name][0], f.error, f.ok_at];
   const { results: outlets } = await env.DB.prepare("SELECT id, name, feed, ok_at, error FROM outlets WHERE active = 1 AND error != '' ORDER BY name").all();
-  for (const o of outlets) if (late(o.ok_at, 24 * HOUR)) down[o.feed ? "outlet:" + o.id : "gdelt"] ??= [o.feed ? o.name : "GDELT, for the outlets without a feed of their own", o.error, o.ok_at];
+  for (const id of Object.keys(first)) if (!outlets.some((o) => o.id === id && !o.ok_at)) delete first[id];
+  for (const o of outlets) if (late(o.ok_at || (first[o.id] ??= new Date(now).toISOString()), 24 * HOUR)) down[o.feed ? "outlet:" + o.id : "gdelt"] ??= [o.feed ? o.name : "GDELT, for the outlets without a feed of their own", o.error, o.ok_at];
   return down;
+}
+
+/** Of the sources that were down, those that work again. An outlet that was paused, removed or not read since isn't one. */
+async function working(env, keys, now) {
+  const { results } = await env.DB.prepare("SELECT id, feed, ok_at FROM outlets WHERE active = 1 AND error = ''").all();
+  const good = new Set(results.filter((o) => now - Date.parse(o.ok_at) <= 24 * HOUR).map((o) => o.feed ? "outlet:" + o.id : "gdelt"));
+  return keys.filter((k) => LISTS[k] || good.has(k));
 }
 
 /** One run: at most one message, and only about what wasn't told before. What couldn't be sent is tried again. */
 export async function alertOwner(env, { now = Date.now() } = {}) {
   if (!env.ALERTS || !env.ALERT_TO) return "off";
   const state = await env.DB.prepare("SELECT cursor FROM feeds WHERE name = 'alerts'").first();
-  let told = { last: "", down: {} }; try { told = { ...told, ...JSON.parse(state.cursor) }; } catch {}
+  let told = { last: "", down: {}, first: {} }; try { told = { ...told, ...JSON.parse(state.cursor) }; } catch {}
   // A minute's grace, so that a report being written right now isn't jumped over.
   const { results: reports } = await env.DB.prepare("SELECT id, body, at FROM suggestions WHERE id NOT LIKE 'n-%' AND at > ? AND at <= ? ORDER BY at").bind(told.last, new Date(now - 6e4).toISOString()).all();
-  const down = await broken(env, now), fresh = Object.keys(down).filter((k) => !told.down[k]), back = Object.keys(told.down).filter((k) => !down[k]);
-  if (!reports.length && !fresh.length && !back.length) return "nothing new";
+  const first = { ...told.first }, down = await broken(env, now, first), fresh = Object.keys(down).filter((k) => !told.down[k]);
+  const left = Object.keys(told.down).filter((k) => !down[k]), back = left.length ? await working(env, left, now) : [];
+  if (!reports.length && !fresh.length && !back.length) {
+    if (JSON.stringify(first) !== JSON.stringify(told.first)) await env.DB.prepare("INSERT INTO feeds (name, cursor) VALUES ('alerts', ?1) ON CONFLICT (name) DO UPDATE SET cursor = ?1").bind(JSON.stringify({ ...told, first })).run();
+    return "nothing new";
+  }
 
   const lines = [], title = [];
   if (reports.length) {
@@ -48,7 +63,7 @@ export async function alertOwner(env, { now = Date.now() } = {}) {
 
   const keep = (cursor, error) => env.DB.prepare("INSERT INTO feeds (name, cursor, ok_at, error) VALUES ('alerts', ?1, ?2, ?3) ON CONFLICT (name) DO UPDATE SET cursor = ?1, error = ?3, ok_at = CASE ?3 WHEN '' THEN ?2 ELSE ok_at END").bind(cursor, error ? "" : new Date(now).toISOString(), error).run();
   try { await env.ALERTS.send({ from: { email: `alerts@${HOST}`, name: NAME }, to: env.ALERT_TO.trim(), subject: `${NAME}: ${title.join(", ")}`, text: lines.join("\n").trim() + "\n" }); }
-  catch (e) { await keep(JSON.stringify(told), text(`${e.code || ""} ${e.message}`, 200)); throw e; } // npm run review shows it
-  await keep(JSON.stringify({ last: reports.at(-1)?.at || told.last, down: Object.fromEntries(Object.entries(down).map(([k, d]) => [k, d[0]])) }), "");
+  catch (e) { await keep(JSON.stringify({ ...told, first }), text(`${e.code || ""} ${e.message}`, 200)); throw e; } // npm run review shows it
+  await keep(JSON.stringify({ last: reports.at(-1)?.at || told.last, down: Object.fromEntries(Object.entries(down).map(([k, d]) => [k, d[0]])), first }), "");
   return title.join(", ");
 }
