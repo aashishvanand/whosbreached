@@ -20,8 +20,17 @@ test("what may publish itself", () => {
   assert.equal(why({ references: ["https://www.ransomlook.io/x", "https://news.google.com/rss/a", "http://plain.example.com/"] }), "no news link");
   assert.equal(why({ classification: { confidence: "confirmed", causes: ["ICE-503"] } }), "not an attack");
   assert.equal(why({ title: "File sent to the wrong customer", summary: "A shop sent an order file to the wrong customer." }), "not an attack");
+  assert.equal(why({ title: "Example Corp: members' addresses exposed", summary: "A faulty AI-generated mailing script exposed members' email addresses to one another." }), "not an attack");
   assert.equal(why({ dates: { disclosed: "2027-02-01" } }), "no usable date");
   assert.equal(toEntry(record({ victim: { countries: [] } }), NOW).entry.country, "ZZ");
+});
+test("a register's notice needs an attack as its cause, and a gang's listing needs someone else's word", () => {
+  const why = (summary) => toEntry(record({ title: "Example Corp: breach", summary }), NOW).skip, end = "This record is built from the regulators' registers alone and says nothing they do not.";
+  assert.equal(why(`Example Corp notified the Indiana Attorney General of a breach affecting 451 people. ${end}`), "a notice that names no attack");
+  assert.equal(why(`Example Corp notified the regulator of a breach. The registers give the cause as unauthorised access. ${end}`), "a notice that names no attack");
+  assert.equal(why(`Example Corp notified the regulator of a breach. The registers give the cause as a hacking or IT incident. ${end}`), undefined);
+  assert.equal(why("Example Corp was named on the Lynx ransomware data-leak (extortion) site on 2025-01-22."), "only on a leak site");
+  assert.equal(why("Example Corp was named on the Lynx ransomware data-leak site, and the company confirmed that its systems were attacked."), undefined);
 });
 test("text from the feed is cleaned, and its links are checked", () => {
   const { entry } = toEntry(record({ summary: "<img src=x onerror=alert(1)> attackers got in\u202e.", references: ["javascript:alert(1)", "https://10.0.0.1/", "https://a.example.com/1?utm_source=rss", "https://a.example.com/2"] }), NOW);
