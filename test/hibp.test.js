@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { countryOf, readHibp, toEntry } from "../src/hibp.js";
+import { countryOf, readHibp, tells, toEntry } from "../src/hibp.js";
 import { publish } from "../src/entries.js";
 import { creditOf, search, readFilters } from "../src/read.js";
 import { save, NOW } from "./help/feed.js";
@@ -71,4 +71,16 @@ test("the full list costs few questions to the database", async () => {
   await publish(env); assert.ok(n < 40, String(n)); const index = JSON.parse(await env.DATA.get("index")); assert.ok(Object.keys(index.months).length > 40);
   for (const m of Object.keys(index.months)) assert.equal(JSON.parse(await env.DATA.get("month:" + m)).length, index.months[m], "every month in the list is there to read");
   const put = env.DATA.put; await env.DB.prepare("INSERT INTO dirty VALUES ('2010-01')").run(); env.DATA.put = async () => { throw new Error("KV is down"); }; await assert.rejects(publish(env)); env.DATA.put = put; assert.equal(await publish(env), 1);
+});
+test("links say something about the attack, and older ones that don't are dropped", async () => {
+  for (const u of ["https://dehashed.com/", "https://www.dehashed.com/data", "https://vigilante.pw/", "https://acme.com/", "https://discord.com/channels/1/2", "https://www.google.com/search?q=acme"]) assert.ok(!tells(u), u);
+  for (const u of ["https://news.example.com/acme", "https://cloud.google.com/blog/x", "https://example.com/?p=12"]) assert.ok(tells(u), u);
+  const urls = (e) => e.sources.map((s) => s.url), about = (href) => `In July 2026, the shop Acme was hacked. The data was provided by <a href="${href}">somebody</a>.`;
+  assert.deepEqual(urls(toEntry(breach({ Description: about("https://dehashed.com/") }), NOW).entry), ["https://haveibeenpwned.com/Breach/Acme"]);
+  assert.deepEqual(urls(toEntry(breach({ Description: about("https://www.acme.com/notice"), DisclosureUrl: "https://acme.com/notice" }), NOW).entry), ["https://acme.com/notice", "https://haveibeenpwned.com/Breach/Acme"]);
+  assert.equal(urls(toEntry(breach({ DisclosureUrl: "https://discord.com/channels/1/2" }), NOW).entry)[0], "https://discord.com/channels/1/2", "its own notice counts wherever it stands");
+  const env = testEnv(), list = [breach({ Description: about("https://dehashed.com/") })]; await read(env, list);
+  const page = { url: "https://haveibeenpwned.com/Breach/Acme", name: "Have I Been Pwned", date: null }, story = { url: "https://therecord.media/acme", name: "The Record", date: "2026-12-12" };
+  await env.DB.prepare("UPDATE incidents SET sources = ?").bind(JSON.stringify([{ url: "https://dehashed.com/", name: "dehashed.com", date: null }, page, story])).run();
+  assert.equal((await read(env, list, { now: NOW + DAY })).tally.updated, 1); assert.deepEqual(JSON.parse((await rows(env))[0].sources), [page, story]);
 });

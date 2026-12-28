@@ -33,7 +33,8 @@ flowchart LR
   WM -- pictures --> V
   HI -- pictures --> V
   WEB --> V[Visitors, calendar apps,<br>programs, AI agents]
-  V -- report a missing attack --> T{Turnstile} --> D1
+  V -- report a missing attack<br>or a mistake --> T{Turnstile} --> D1
+  UP -- email: new report,<br>source down --> OWN[The owner]
   D1 --> REV
   REV -- publish --> D1
 ```
@@ -42,11 +43,12 @@ flowchart LR
 
 It runs every 15 minutes. Each step stands alone, so one that fails doesn't stop the next.
 
-1. **Feed** (`src/feed.js`). Reads what changed at Incident Details since the last run, 200 records at a time. Records that only the attacker talks about are passed over from the list alone. The others are looked up one by one, checked, and added, changed or withdrawn. `FEED_REQUESTS` caps the requests in one run, and the next run goes on from the same place.
+1. **Feed** (`src/feed.js`). Reads what changed at Incident Details since the last run, 200 records at a time. Records that only the attacker talks about are passed over from the list alone. The others are looked up one by one, checked, and added, changed or withdrawn. `FEED_REQUESTS` caps the requests in one run, and the next run goes on from the same place. An attack on several countries costs one more request, for the organisation's home country. When the reading rules change, requests to spare go to looking up older entries once more.
 2. **Have I Been Pwned** (`src/hibp.js`). Every six hours, compares its whole list with the database and writes the differences. The first time, that brings in the history since 2013. An attack that is listed already gets the link and the logo, not a second entry. A list that is far shorter than usual, or that drops more than ten entries at once, is not believed.
 3. **News** (`src/news.js`, `src/headline.js`). Reads new headlines from the trusted outlets. Plain rules, not an AI model, decide what each one says.
 4. **Publish** (`src/entries.js`). Writes every month that changed from D1 to KV.
-5. **Logos** (`src/logo.js`). Asks Wikidata's public API for organisations that have no logo yet, 40 a run, and links to the ones that Wikimedia Commons marks as public domain. If the name and country don't point to exactly one organisation, the entry shows initials, because a wrong logo accuses the wrong company. A logo that a reader sent from some other site is copied here.
+5. **Alert** (`src/alert.js`). Emails the owner when a report has arrived since the last run, when a source has been down for hours, and when it works again. Each thing is told once. It is off until the secret `ALERT_TO` is set. It can't tell when the updates themselves stop: the site's footer does that, with the time of the last good check.
+6. **Logos** (`src/logo.js`). Asks Wikidata's public API for organisations that have no logo yet, 40 a run, and links to the ones that Wikimedia Commons marks as public domain. If the name and country don't point to exactly one organisation, the entry shows initials, because a wrong logo accuses the wrong company. A logo that a reader sent from some other site is copied here.
 
 ## What a headline can do
 
@@ -92,12 +94,21 @@ sequenceDiagram
 ```
 
 - The reader gets no message about the outcome. The form asks for no name or email address.
-- Nobody is told that a report has arrived. A reviewer sees it on running `npm run review`.
+- The owner gets an email that a report has arrived, with the organisation's name and none of the reader's own words. The rest shows on running `npm run review`.
 - No IP address is stored. The daily limit uses a salted hash that changes every day.
 - The site itself can't publish, change or take down anything on request. That takes the owner's Cloudflare login, so there is no reviewer key to guess or steal.
 - The queue holds 500 reports at most.
 - A published entry reaches visitors with the next update, within 15 minutes, once the short-lived caches run out.
 - An entry that a reviewer published or took down always wins over the sources.
+
+## When someone reports a mistake
+
+Every entry has the link "Report a mistake", at an address of its own (`/#fix/2026-12-05/the-id`), so an organisation can be sent straight to it. The form asks what is wrong, what is right, and, if they like, for a page that shows it, whether they work there, and an email address. It goes the same way as a report of a missing attack: the same checks, a daily limit and a queue of its own, and Turnstile.
+
+- Nothing about it shows on the site, and the entry stays as it is until a reviewer decides.
+- That somebody works there is only what they say. The reviewer sees it marked as unchecked.
+- `npm run review` shows the entry beside the report. The reviewer corrects the entry, takes it down for good, or dismisses the report. Each of these deletes the report and any email address in it.
+- A corrected entry counts as written by hand, so no source changes it back.
 
 ## Where things are kept
 
@@ -119,6 +130,7 @@ If KV loses something, the next change to that month writes it again from D1.
 | `/api/v1/attacks`, `/api/v1/countries` | JSON, described in `/openapi.json` |
 | `/sg.md`, `/llms.txt` | Plain text for AI agents |
 | `/mcp` | An MCP server |
+| `/#fix/<day>/<id>` | The form to report a mistake in one entry |
 
 ## Trusted outlets
 

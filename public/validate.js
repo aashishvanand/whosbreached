@@ -90,6 +90,24 @@ export function checkSuggestion(input, now = Date.now()) {
   return { value: { org, country, date, ...began, news, logoUrl, summary, ai, group } };
 }
 
+/** What may be wrong with an entry that is on the calendar. The page shows these in this order. */
+export const PROBLEMS = { "not-us": "It didn't happen, or it was another organisation", facts: "Something in it is wrong", news: "It is out of date: more is known now", other: "Something else" };
+/** Checks a report about an entry that is on the calendar. */
+export function checkCorrection(input) {
+  const i = input && typeof input === "object" ? input : {}, errors = {};
+  const entry = typeof i.entry === "string" && /^[\w-]{1,80}$/.test(i.entry) ? i.entry : "";
+  if (!entry) errors.entry = "Pick the entry on the calendar first.";
+  const problem = Object.hasOwn(PROBLEMS, i.problem) ? i.problem : "";
+  if (!problem) errors.problem = "Pick what is wrong.";
+  const about = text(i.about, 1000);
+  if (about.length < 15) errors.about = "Say in a sentence what is wrong and what is right.";
+  const proof = i.proof ? publicUrl(i.proof) : "";
+  if (proof === null) errors.proof = "Paste the full address of the page, starting with https://, or leave this empty.";
+  const email = text(i.email, 200);
+  if (email && !/^[^\s@<>"',;:()\\]{1,64}@[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(email)) errors.email = "Check the email address, or leave this empty.";
+  return Object.keys(errors).length ? { errors } : { value: { entry, problem, about, proof, email, ours: i.ours === true } };
+}
+
 /** Checks an entry as a reviewer publishes it. */
 export function checkIncident(input, now = Date.now()) {
   const i = input && typeof input === "object" ? input : {};

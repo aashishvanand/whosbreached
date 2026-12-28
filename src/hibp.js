@@ -2,10 +2,14 @@
 // whole history, later runs only what changed. Only the company-level list is read: no email address is ever looked up.
 import { checkIncident, COUNTRIES, day, hostedLogo, latestDay, normalOrg, publicUrl, text } from "../public/validate.js";
 import { usedAI } from "./ai.js";
-import { COLUMNS, alike, monthOf, near } from "./entries.js";
+import { COLUMNS, alike, closest, monthOf, near } from "./entries.js";
 import { NEVER, mergeSources, shorten } from "./feed.js";
 
 const NAME = "hibp", LIST = "https://haveibeenpwned.com/api/v3/breaches", EVERY = 6 * 36e5, SMALLEST = 900, MANY = 10;
+// Places where stolen data is searched, traded or passed around, and addresses that show nothing about the attack.
+const NO_NEWS = /(^|\.)(dehashed\.com|vigilante\.pw|leaked\.cx|leakforums\.\w+|sinister\.ly|memoryhackers\.org|wikileaks\.org|discord\.(com|gg)|prnt\.sc|sprunge\.us|webcache\.googleusercontent\.com|kiwifarms\.\w+)$|^(www\.)?google\.com$/;
+/** Whether an address says something about the attack: not a site's front page, nor one of those places. */
+export const tells = (url) => { const u = new URL(url); return !(u.pathname === "/" && !u.search) && !NEVER.test(u.hostname) && !NO_NEWS.test(u.hostname); };
 export const pageOf = (name) => `https://haveibeenpwned.com/Breach/${name}`;
 const NAMED = /^[\w.-]{1,60}$/;
 
@@ -51,12 +55,13 @@ export function toEntry(b, now = Date.now()) {
   const started = day(b.BreachDate, date) || "";
   // The organisation's own notice first, then news that the description links to, then the page the facts come from.
   const own = publicUrl(b.DisclosureUrl), links = [own, ...[...String(b.Description).matchAll(/href="([^"]{1,600})"/g)].map((m) => publicUrl(m[1].replaceAll("&amp;", "&")))]
-    .filter((u) => u && !NEVER.test(new URL(u).hostname) && !/(^|\.)(haveibeenpwned|troyhunt|wikipedia|twitter|x)\.(com|org)$/.test(new URL(u).hostname));
-  if (own && !links.includes(own)) links.unshift(own);
+    .filter((u) => u && tells(u) && !/(^|\.)(haveibeenpwned|troyhunt|wikipedia|twitter|x)\.(com|org)$/.test(new URL(u).hostname));
+  if (own && !links.includes(own)) links.unshift(own); // its own notice counts wherever it stands
+  const seen = new Set(), best = links.filter((u) => { const k = u.replace("//www.", "//"); return !seen.has(k) && seen.add(k); });
   const { value, errors } = checkIncident({
     org, country: countryOf(b.Domain, about, org), date, started, startedKind: started ? "attack" : "", status: own ? "confirmed" : "verified",
     ai: usedAI(about) ? "claimed" : "none", group: "", groupStatus: "none", summary: shorten(about),
-    sources: [...[...new Set(links)].slice(0, 2).map((url) => ({ url })), { url: pageOf(b.Name), name: "Have I Been Pwned" }],
+    sources: [...best.slice(0, 2).map((url) => ({ url })), { url: pageOf(b.Name), name: "Have I Been Pwned" }],
   }, now);
   return errors ? skip("failed our checks: " + Object.keys(errors).join(", ")) : { entry: { ...value, logo: b.IsSensitive || /\/(List|Email)\.png$/i.test(b.LogoPath) ? "" : hostedLogo(b.LogoPath) } };
 }
@@ -64,11 +69,11 @@ export function toEntry(b, now = Date.now()) {
 const DATA = ["org", "country", "date", "started", "started_kind", "status", "ai", "grp", "grp_status", "summary", "sources", "logo"];
 const rowOf = (b, { logo, ...v }, now) => ({ id: "hibp-" + b.Name.toLowerCase().replace(/[^\w-]/g, "-"), org: v.org, org_key: normalOrg(v.org), country: v.country, date: v.date, started: v.started, started_kind: v.startedKind, status: v.status, ai: v.ai, grp: v.group, grp_status: v.groupStatus, summary: v.summary, sources: JSON.stringify(v.sources), logo, origin: "hibp", record: "HIBP-" + b.Name, rev: 0, changed: new Date(now).toISOString() });
 /** The same attack in an entry from elsewhere. This list often comes months after the attack, so both of its days count. */
-const twinOf = (row, others) => others.find((o) => {
+const twinOf = (row, others) => closest(others.filter((o) => {
   if (o.country !== row.country && o.country !== "ZZ" && row.country !== "ZZ") return false;
   const pairs = [[o.date, row.date], [o.date, row.started], [o.started, row.started]].filter(([a, b]) => a && b);
   return o.org_key === row.org_key ? pairs.some(([a, b]) => near(a, b)) : alike(o.org, row.org) && pairs.some(([a, b]) => Math.abs(Date.parse(a) - Date.parse(b)) <= 14 * 864e5);
-});
+}), row.started || row.date);
 /**
  * One run: at most every six hours, or an hour after a failure. The whole list is compared in memory with what the
  * database holds and written in a few statements, because a run may ask the database only so many questions.
@@ -98,7 +103,7 @@ export async function readHibp(env, { fetcher = fetch, now = Date.now(), smalles
       const row = rowOf(b, entry, now);
       if (!old) { if (known.has(pageOf(b.Name))) count("listed already"); else fresh.push(row); continue; }
       if (old.origin !== "hibp" || old.gone === "person") { count("kept"); continue; } // a person's words and take-downs win
-      row.sources = JSON.stringify(mergeSources(JSON.parse(row.sources), JSON.parse(old.sources))); // news links found meanwhile stay
+      row.sources = JSON.stringify(mergeSources(JSON.parse(row.sources), JSON.parse(old.sources).filter((s) => s.date))); // headlines found meanwhile, which carry a day, stay
       row.logo ||= old.logo;
       if (!old.gone && DATA.every((f) => old[f] === row[f])) { count("same"); continue; }
       rows.push(row); count("updated");
