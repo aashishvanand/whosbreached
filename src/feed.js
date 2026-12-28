@@ -217,11 +217,11 @@ export async function readFeed(env, { fetcher = fetch, now = Date.now(), budget 
     let home = ""; if (record && GOOD[record.classification?.confidence] && placesOf(record).length > 1) { home = used < budget ? await homeOf(fetcher, record, env) : null; used++; }
     return { ...(record ? toEntry(record, now, home || "") : { skip: "missing" }), sure: home !== null };
   };
-  /** Entries read by older rules, once more. It only corrects: taking down stays with the list of changes. */
+  /** Entries read by older rules, once more, the newest first. It only corrects: taking down stays with the list of changes. */
   const again = async () => {
     const at = (await env.DB.prepare("SELECT cursor FROM feeds WHERE name = ?").bind(AGAIN).first())?.cursor || ""; if (at === `${RULES} done`) return;
     let last = at.startsWith(`${RULES} INC-`) ? at.slice(`${RULES} `.length) : "";
-    const { results } = await env.DB.prepare("SELECT record FROM incidents WHERE origin = 'feed' AND gone = '' AND record > ? ORDER BY record LIMIT ?").bind(last, budget).all();
+    const { results } = await env.DB.prepare("SELECT record FROM incidents WHERE origin = 'feed' AND gone = '' AND record < ? ORDER BY record DESC LIMIT ?").bind(last || "~", budget).all();
     const keep = (cursor) => env.DB.prepare("INSERT INTO feeds (name, cursor) VALUES (?1, ?2) ON CONFLICT (name) DO UPDATE SET cursor = ?2").bind(AGAIN, `${RULES} ${cursor}`).run();
     try {
       for (const { record } of results) {
