@@ -1,8 +1,8 @@
 # Who's Breached
 
-A public calendar of cyber attacks on companies and public bodies: the logo, the country, the cause (AI, a named hacking group, or not known yet), how certain it is, and links to the news. New attacks come in by themselves. Anyone can suggest one.
+A public calendar of cyber attacks on companies and public bodies: the logo, the country, the cause (AI, a named hacking group, or not known yet), how certain it is, and links to the news. New attacks come in by themselves. Anyone can report a missing one.
 
-> **Still being built. The site is not live yet.** whosbreached.com will be its address.
+Live at [whosbreached.com](https://whosbreached.com). [How it works](docs/architecture.md) has the diagrams, and what happens to a report.
 
 ## What it does
 
@@ -20,7 +20,7 @@ One Cloudflare Worker with static files. No framework, no build step, and nothin
 | Part | Where |
 | --- | --- |
 | Pages and the checks the browser shares with the server | `public/` |
-| Routes, suggestions, review, the schedule | `src/index.js` |
+| Routes, reports, review, the schedule | `src/index.js` |
 | Reading the feed | `src/feed.js`, `src/ai.js` |
 | Trusted news outlets, and reading their headlines | `src/news.js`, `src/headline.js`, `data/outlets.json` |
 | Database tables, made by the Worker itself on its first run | `src/schema.js` |
@@ -31,7 +31,7 @@ One Cloudflare Worker with static files. No framework, no build step, and nothin
 | JSON API filters and the MCP server | `src/read.js`, `src/mcp.js` |
 | First 30 entries, checked by hand against the linked articles | `data/incidents.json` |
 
-**KV** holds what visitors read: one list a month, an index and the logos. **D1** holds what the site works with: entries, suggestions, the place in the feed, and take-downs. KV alone wouldn't do for that second part, because it can take a minute to agree with itself and can't check and write in one step.
+**KV** holds what visitors read: one list a month, an index and the logos. **D1** holds what the site works with: entries, reports, the place in the feed, and take-downs. KV alone wouldn't do for that second part, because it can take a minute to agree with itself and can't check and write in one step.
 
 ## Run it on a computer
 

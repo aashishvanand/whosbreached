@@ -169,6 +169,8 @@ export async function readNews(env, { fetcher = fetch, now = Date.now() } = {}) 
   const { results: outlets } = await env.DB.prepare("SELECT * FROM outlets WHERE active = 1 ORDER BY name").all();
   const waiting = await tidy(env, now), room = { left: MOST }, tally = {};
   const settle = (o, error, set = {}) => env.DB.prepare(`UPDATE outlets SET error = ?${error ? "" : ", ok_at = ?"}${Object.keys(set).map((k) => `, ${k} = ?`).join("")} WHERE id = ?`).bind(text(error, 200), ...(error ? [] : [iso(now)]), ...Object.values(set), o.id).run();
+  /** One write for many outlets: a run may ask the database only so many questions. D1 takes 100 values at most in each. */
+  const together = async (list, set, ...values) => { for (let n = 0; n < list.length; n += 90) { const ids = list.slice(n, n + 90).map((o) => o.id); await env.DB.prepare(`UPDATE outlets SET ${set} WHERE id IN (${ids.map(() => "?").join(",")})`).bind(...values, ...ids).run(); } };
   const work = async (o, stories, since, set) => {
     for (const s of stories.filter((s) => s.at > since && s.at > now - FRESH && s.at < now + 864e5 && from(s.url, o)).sort((a, b) => a.at - b.at)) { const k = await take(env, s, o, waiting, room, now); tally[k] = (tally[k] || 0) + 1; }
     const last = Math.max(0, ...stories.map((s) => s.at).filter((t) => t <= now + 36e5));
@@ -188,8 +190,9 @@ export async function readNews(env, { fetcher = fetch, now = Date.now() } = {}) 
   if (rest.length) {
     try {
       const { found, cursor } = await readGdelt(env, rest, fetcher, now);
-      for (const o of rest) { const seen = new Set(); try { await work(o, found.get(o.id).filter((s) => !seen.has(s.url) && seen.add(s.url)), 0, { cursor }); } catch (e) { await settle(o, e.message); } }
-    } catch (e) { for (const o of rest) await settle(o, e.message); }
+      for (const o of rest.filter((o) => found.get(o.id).length)) { const seen = new Set(); try { await work(o, found.get(o.id).filter((s) => !seen.has(s.url) && seen.add(s.url)), 0, { cursor }); } catch (e) { await settle(o, e.message); } }
+      await together(rest.filter((o) => !found.get(o.id).length), "error = '', ok_at = ?, cursor = ?", iso(now), cursor);
+    } catch (e) { await together(rest, "error = ?", text(e.message, 200)); }
   }
   return { tally };
 }

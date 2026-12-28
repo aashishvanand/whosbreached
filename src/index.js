@@ -118,7 +118,7 @@ async function outlet(request, env, id, what) {
   const { value, errors } = checkOutlet(body);
   if (errors) return no(422, "Check the marked fields.", errors);
   const { n } = await env.DB.prepare("SELECT count(*) AS n FROM outlets").first();
-  if (n >= 80) return no(409, "That's 80 outlets, the most the site reads. Remove one first.");
+  if (n >= 250) return no(409, "That's 250 outlets, the most the site reads. Remove one first.");
   if (await env.DB.prepare("SELECT 1 FROM outlets WHERE lower(name) = lower(?) OR (feed != '' AND feed = ?)").bind(value.name, value.feed).first()) return no(409, "That outlet is on the list already.");
   await env.DB.prepare("INSERT INTO outlets (id, name, hosts, feed) VALUES (?, ?, ?, ?)").bind(crypto.randomUUID(), value.name, value.hosts, value.feed).run();
   return json({ ok: true }, 201);

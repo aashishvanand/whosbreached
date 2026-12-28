@@ -6,6 +6,7 @@ import { readHeadline } from "../src/headline.js";
 import { checkOutlet, firstOutlets, readFeedXml, readNews } from "../src/news.js";
 import { testEnv, record } from "./help/env.js";
 import { save } from "./help/feed.js";
+import { COUNTRIES } from "../public/validate.js";
 
 const NOW = Date.parse("2026-12-27T12:00:00Z");
 const H = (t) => { const r = readHeadline(t, NOW); return r.skip ? "-" : r.claim ? "-" : `${r.org}|${r.country}|${r.sure ? "publish" : "wait"}`; };
@@ -134,4 +135,11 @@ test("outlets added in a later batch reach a site that is already running, once"
   await env.DB.prepare("INSERT INTO feeds (name) VALUES ('outlets')").run(); // as it was after the first batch
   await firstOutlets(env); assert.deepEqual((await names()).sort(), list.filter((o) => o.batch === 2).map((o) => o.name).sort());
   await env.DB.prepare("DELETE FROM outlets WHERE name = 'AsiaOne'").run(); await firstOutlets(env); assert.ok(!(await names()).includes("AsiaOne"));
+});
+test("every outlet says where it is from, and a quiet run asks the database little however long the list is", async () => {
+  for (const o of JSON.parse(fs.readFileSync(new URL("../data/outlets.json", import.meta.url)))) for (const c of o.country.split(", ")) assert.ok(COUNTRIES.includes(c), o.name);
+  const env = testEnv(), w = web({}, { last: "20261227110000", "20261227110000": gkg([["bbc.co.uk", "https://www.bbc.co.uk/news/1", "Rain on the way"]]) });
+  await firstOutlets(env); let n = 0; const ask = env.DB.prepare; env.DB.prepare = (q) => { n++; return ask(q); };
+  await readNews(env, { fetcher: w.fetcher, now: NOW }); assert.ok(n < 30, String(n));
+  assert.equal((await env.DB.prepare("SELECT count(*) AS n FROM outlets WHERE feed = '' AND (ok_at = '' OR error != '')").first()).n, 0);
 });
