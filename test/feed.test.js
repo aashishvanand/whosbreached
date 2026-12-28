@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFeed, shorten, toEntry } from "../src/feed.js";
+import { branchOf, readFeed, shorten, toEntry } from "../src/feed.js";
 import { usedAI } from "../src/ai.js";
 import { firstEntries, publish } from "../src/entries.js";
 import { testEnv, testFeed, record } from "./help/env.js";
@@ -119,6 +119,12 @@ test("an attack on several countries stands under the organisation's own", async
   const many = ["NO", "FI", "NL", "DK", "CH", "BE"]; assert.equal(await at(many, { "ORG-51667.json": org({ id: "ORG-51667", country: "NO" }) }), "ZZ");
   assert.equal(await at(many, { "ORG-51667.json": org({ id: "ORG-51667", country: "NO", registry: [{ country: "SE", status: "accepted" }, { country: "FI", status: "pending" }] }) }), "SE");
   const branch = { "ORG-51667.json": org({ id: "ORG-51667", country: "TW", registry: [{ country: "US", status: "accepted" }] }) }; assert.equal(await at(["TW", "US"], branch), "TW", "a register often names a branch");
+});
+test("an attack on one branch stands under the branch's country", async () => {
+  const jcu = (o = {}) => record({ victim: { id: "ORG-51667", name: "James Cook University", countries: ["SG", "AU"] }, title: "James Cook University: Singapore students' data accessed in cyberattack", ...o });
+  assert.equal(branchOf(jcu()), "SG"); assert.equal(branchOf(jcu({ title: "James Cook University: data accessed", summary: "It said that data of students of its Singapore campus was accessed." })), "SG");
+  assert.equal(branchOf(jcu({ title: "James Cook University: systems in Australia and Singapore attacked" })), "", "two countries named"); assert.equal(branchOf(jcu({ title: "James Cook University attacked", summary: "The Straits Times of Singapore reported it." })), "");
+  const env = testEnv({ FEED_FILES: files }), feed = testFeed([jcu()]); await readFeed(env, { fetcher: withFiles(feed, { "ORG-51667.json": org({ id: "ORG-51667", country: "AU" }) }), now: NOW }); assert.equal((await rows(env))[0].country, "SG");
 });
 test("a front page gives way to a link that tells of the attack, and an entry that was taken over keeps its news", async () => {
   const env = testEnv(), front = ["https://acme.example.com/", "https://haveibeenpwned.com/PwnedWebsites"], r = record({ victim: { name: "Acme" }, references: front }), news = "https://news.example.com/acme", page = "https://haveibeenpwned.com/Breach/Acme";

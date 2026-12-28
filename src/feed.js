@@ -70,6 +70,18 @@ export function tell(org, title, summary, status) {
 /** The feed names the countries that an attack touched, not where the organisation is at home. */
 const placesOf = (r) => Array.isArray(r.victim?.countries) ? r.victim.countries.filter((c) => COUNTRIES.includes(c)) : [];
 
+const countryIn = new Intl.DisplayNames(["en"], { type: "region" });
+const BRANCH = "campus|branch|subsidiary|unit|arm|division|office|hospital|store|shop|website";
+/**
+ * The one country whose branch was hit, when the feed says so: James Cook University is at home in Australia, but the
+ * data was that of students at its Singapore campus. The title has to name it, or the text has to say "its ... campus".
+ */
+export function branchOf(r) {
+  const title = text(r.title, 300), summary = text(r.summary, 4000);
+  const named = placesOf(r).filter((c) => { const n = countryIn.of(c); return new RegExp(`\\b${n}\\b`).test(title) || new RegExp(`\\bits ${n} (?:${BRANCH})\\b`).test(summary); });
+  return named.length === 1 ? named[0] : "";
+}
+
 /** Turns one feed record into an entry, or says why it can't be one. `home` is the organisation's own country, when it was looked up. */
 export function toEntry(r, now = Date.now(), home = "") {
   const skip = (why) => ({ skip: why });
@@ -214,7 +226,7 @@ export async function readFeed(env, { fetcher = fetch, now = Date.now(), budget 
   const look = async (id) => {
     const record = await getJson(fetcher, `${base}/incidents/${id}`, env); used++;
     if (record && !CC_BY.test(record.license)) throw new Error("The feed changed its licence.");
-    let home = ""; if (record && GOOD[record.classification?.confidence] && placesOf(record).length > 1) { home = used < budget ? await homeOf(fetcher, record, env) : null; used++; }
+    let home = ""; if (record && GOOD[record.classification?.confidence] && placesOf(record).length > 1 && !(home = branchOf(record))) { home = used < budget ? await homeOf(fetcher, record, env) : null; used++; }
     return { ...(record ? toEntry(record, now, home || "") : { skip: "missing" }), sure: home !== null };
   };
   /** Entries read by older rules, once more, the newest first. It only corrects: taking down stays with the list of changes. */
