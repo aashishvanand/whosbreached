@@ -13,7 +13,7 @@
   "triggers": { "crons": ["*/15 * * * *"] },
   "kv_namespaces": [{ "binding": "DATA", "id": "fc9e375a08c14c0092679750419c7d51" }], // what visitors read: months and logos
   "d1_databases": [{ "binding": "DB", "database_name": "whosbreached", "database_id": "e1964ac7-94c2-4df4-a40c-fd27fab7f541" }], // what the site works with: entries, suggestions, the feed's place
-  // Emails to the owner about new reports and broken sources. They start once the secret ALERT_TO holds an address (see README.md).
+  // Emails to the owner about new reports and broken sources. They start once the secret ALERT_TO holds an address (see docs/running.md).
   "send_email": [{ "name": "ALERTS", "allowed_sender_addresses": ["alerts@whosbreached.com"] }],
   "images": { "binding": "IMAGES" },
   "ratelimits": [

@@ -2,7 +2,7 @@
 
 A public calendar of cyber attacks on companies and public bodies: the logo, the country, the cause (AI, a named hacking group, or not known yet), how certain it is, and links to the news. New attacks come in by themselves, and the history goes back to 2011. Anyone can report a missing one.
 
-Live at [whosbreached.com](https://whosbreached.com). [How it works](docs/architecture.md) has the diagrams, and what happens to a report.
+Live at [whosbreached.com](https://whosbreached.com). [How it works](docs/architecture.md) has the diagrams, and what happens to a report. [Running it](docs/running.md) is for whoever looks after the site: trying it on a computer, reviewing reports and putting it online.
 
 ## What it does
 
@@ -16,6 +16,28 @@ Live at [whosbreached.com](https://whosbreached.com). [How it works](docs/archit
 - **Reports of mistakes.** Every entry has a link for readers, and for the organisation itself, to say what is wrong with it. A reviewer corrects the entry, takes it down or leaves it.
 - **Emails to the owner** when a report arrives, or when a source stops and when it works again.
 - **For AI agents and programs:** `/llms.txt`, a read-only JSON API (`/api/v1/attacks`, described in `/openapi.json`), Markdown pages (`/sg.md`) and an MCP server at `/mcp`.
+
+## Where the data comes from
+
+Every entry links to what it is based on (news, the organisation's own notice, a public register, or the page at Have I Been Pwned), so anyone can check it. These are all the places the site reads:
+
+| Source | What is taken | How often | Address it reads | Code |
+| --- | --- | --- | --- | --- |
+| [Incident Details](https://www.incidentdetails.com) | Attacks first reported since 1 January 2025: organisation, country, days, cause, summary, news links | Every 15 minutes | `https://www.incidentdetails.com/api/v1`: `/changes`, then `/incidents/<id>`. For an organisation's home country, the project's files on GitHub (`FEED_FILES` in `wrangler.jsonc`) | `src/feed.js` |
+| [Have I Been Pwned](https://haveibeenpwned.com) | Verified data breaches since 2013: organisation, days, description, links, logo. Never an email address | Every 6 hours | `https://haveibeenpwned.com/api/v3/breaches` | `src/hibp.js` |
+| Breach registers of the [US health department](https://ocrportal.hhs.gov/ocr/breach/breach_report.jsf), [Washington State](https://www.atg.wa.gov/data-breach-notifications) and [Hawaii](https://cca.hawaii.gov/ocp/notices/security-breach/) | Attacks on 100,000 people or more since 2011: organisation, days, number of people, link | Once, on 29 December 2026 | None while it runs: [`data/notices.json`](data/notices.json), made by hand with `scripts/notices.mjs` | `src/notices.js` |
+| Five security news outlets, one of them paused | Headline, day and link. The feed's own short description is read to check the headline and to spot a mention of AI, but not kept | Every 15 minutes | The `feed` addresses in [`data/outlets.json`](data/outlets.json) | `src/news.js` |
+| [GDELT](https://www.gdeltproject.org), for the other 138 outlets on the starting list | Headline, day and link | Every 15 minutes | `https://storage.googleapis.com/data.gdeltproject.org/gdeltv2/`: `lastupdate.txt`, then the `.gkg.csv.zip` files | `src/news.js` |
+| People | 30 first entries, checked by hand, and readers' reports, published only after a reviewer has read the article | When there is one | [`data/incidents.json`](data/incidents.json) and the form on the site | `src/entries.js`, `scripts/` |
+| [Wikidata](https://www.wikidata.org) and [Wikimedia Commons](https://commons.wikimedia.org) | Logos only, no facts about an attack | Every 15 minutes, for entries without a logo | `https://query.wikidata.org/sparql` and `https://commons.wikimedia.org/w/api.php` | `src/logo.js` |
+
+A reviewer can add, pause or remove an outlet on the live site, so its list can differ from the file. Leak sites are never read, and the automatic sources can't add a link to the known ones (`NEVER` in `src/feed.js`).
+
+**To check one entry:**
+
+1. Open it on the site and follow its news links.
+2. If it comes from Incident Details or Have I Been Pwned, its credit line links to the original record. In the [JSON API](https://whosbreached.com/api/v1/attacks) the same link is in `credit`, and the news links are in `news`. An entry from a US register links to that register; the health department has no page for each notice, so look the name up there.
+3. Compare the two with the [rules below](#rules-it-follows), which say what is left out, how certainty is decided and which source wins.
 
 ## How it's built
 
@@ -41,57 +63,6 @@ One Cloudflare Worker with static files. No framework, no build step, and nothin
 | First 30 entries, checked by hand against the linked articles | `data/incidents.json` |
 
 **KV** holds what visitors read: one list a month, an index and the logos. **D1** holds what the site works with: entries, reports, the place in the feed, and take-downs. KV alone wouldn't do for that second part, because it can take a minute to agree with itself and can't check and write in one step.
-
-## Run it on a computer
-
-You need Node 22.13 or newer.
-
-    npm ci
-    echo 'REVIEWER_KEY=at-least-24-random-characters' > .dev.vars
-    npm run dev                                            # starts the site
-    curl http://localhost:8787/cdn-cgi/handler/scheduled   # runs the update once
-    npm test
-
-`npm run review -- --local` reviews in the test database. For Turnstile, add Cloudflare's published test keys to `.dev.vars`: `TURNSTILE_SITEKEY=1x00000000000000000000AA` and `TURNSTILE_SECRET=1x0000000000000000000000000000000AA`. Real keys never go in this repository.
-
-## Review reports
-
-Reviewing happens on your own computer, with your Cloudflare login. The public site has no review page and no address that can change an entry.
-
-    npx wrangler login                    # once
-    npm run review                        # go through what waits: publish, correct, reject or skip
-    npm run review add                    # add an attack by hand
-    npm run review correct "Example"      # correct an entry; no source changes it back
-    npm run review take-down "Example"    # take an entry down for good
-    npm run review outlets                # the trusted outlets; also: outlets add, pause, resume, remove
-
-These work on the live database. What you decide shows on the site after its next update, within 15 minutes or so. `npm run review -- --help` lists the options that fill in `add` without questions.
-
-## Put it online
-
-Work happens on `dev`, the default branch. `prod` is what's live: a merge into it runs the tests and then releases the site, through Cloudflare's own Git connection (Workers Builds). `dev` releases nothing.
-
-**To release:** open a pull request from `dev` to `prod` and merge it with a merge commit. The rules on `prod` ask for an approving review and for the `guard` check, which only lets `dev` in. If a test fails, nothing is released and the site stays as it was.
-
-**To connect Cloudflare,** once:
-
-1. In Cloudflare, open Workers & Pages, the Worker `whosbreached`, Settings, Builds, and choose Connect. Pick this repository.
-2. Set the production branch to `prod`, the build command to `npm test` and the deploy command to `npx wrangler deploy`. Turn builds for other branches (preview builds) off.
-3. Under Settings, Variables and Secrets, the Worker needs three secrets, each as the type Secret (a deploy wipes plain Text ones): `REVIEWER_KEY` (24 random characters or more; it only salts the daily count of reports, and opens nothing), `TURNSTILE_SITEKEY` and `TURNSTILE_SECRET`.
-
-`package-lock.json` names the exact version of every package, so each release installs the same ones. Cloudflare and the checks both read it. After a change to `package.json`, run `npm install` and commit both files.
-
-**To get the emails,** once, in the Cloudflare dashboard. Until then they are off and everything else works:
-
-1. Open Compute, Email Service, Email Sending, choose Onboard Domain, pick `whosbreached.com` and confirm. This adds a few DNS records for sending.
-2. Under Compute, Email Service, Email Routing, Destination Addresses, add the address that should get them, and press the button in the mail that Cloudflare sends there. Emails to a confirmed address are free.
-3. Add that address to the Worker as the Secret `ALERT_TO`. It belongs there and not in this repository, which is public.
-
-They come from `alerts@whosbreached.com`, one at most for each update. A list counts as down after two hours (Incident Details) or twelve (Have I Been Pwned, which is read every six), and a news outlet after a day. One that you pause or remove is dropped without a word. If an email can't be sent, `npm run review` says why.
-
-The KV store and the database already exist, and `wrangler.jsonc` holds their ids. A deploy connects the domains named there and starts the schedule, and the Worker makes its own tables the first time it runs. The first update comes within 15 minutes or so, and the first fill takes several hours, because each run asks the feed for a few entries at a time.
-
-**In another account,** first run `npx wrangler kv namespace create whosbreached-data` and `npx wrangler d1 create whosbreached`, put the two new ids in `wrangler.jsonc`, and change `routes` and `public/site.js` to your own domain. Then run `npx wrangler deploy` once, so that there is a Worker to connect.
 
 ## Rules it follows
 
