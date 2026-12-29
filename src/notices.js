@@ -1,18 +1,18 @@
 // Puts in the large attacks from the breach registers of US authorities (data/notices.json, made by scripts/notices.mjs).
 // It happens once for each BATCH: these are facts from public records, looked up by hand, not a list that is read again.
 import { checkIncident, normalOrg } from "../public/validate.js";
-import { COLUMNS, monthOf } from "./entries.js";
+import { COLUMNS, REGISTERS, monthOf } from "./entries.js";
 import { mergeSources } from "./feed.js";
 import { twinOf } from "./hibp.js";
 import NOTICES from "../data/notices.json" with { type: "json" };
 
 const NAME = "notices", BATCH = "1"; // raise it when the file has new notices; those that are in already stay as they are
 const PLACES = {
-  HHS: { name: "US health department (HHS)", told: "the US health department", where: "", url: "https://ocrportal.hhs.gov/ocr/breach/breach_report.jsf" },
-  WA: { name: "Washington State Attorney General", told: "the Washington State Attorney General", where: " in Washington State", url: "https://www.atg.wa.gov/data-breach-notifications" },
-  HI: { name: "Hawaii Office of Consumer Protection", told: "Hawaii's Office of Consumer Protection", where: " in Hawaii", url: "https://cca.hawaii.gov/ocp/notices/security-breach/" },
+  HHS: { told: "the US health department", where: "", url: "https://ocrportal.hhs.gov/ocr/breach/breach_report.jsf" },
+  WA: { told: "the Washington State Attorney General", where: " in Washington State", url: "https://www.atg.wa.gov/data-breach-notifications" },
+  HI: { told: "Hawaii's Office of Consumer Protection", where: " in Hawaii", url: "https://cca.hawaii.gov/ocp/notices/security-breach/" },
 };
-const sourceOf = ({ from, link }) => ({ url: link || PLACES[from].url, name: PLACES[from].name });
+const sourceOf = ({ from, link }) => ({ url: link || PLACES[from].url, name: REGISTERS[from] });
 
 /** One notice as an entry. It says only what the register says, in the register's own terms. */
 export function toEntry(n, now = Date.now()) {

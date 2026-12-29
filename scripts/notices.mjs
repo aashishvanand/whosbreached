@@ -47,23 +47,24 @@ for (const r of JSON.parse(read("wa.json"))) {
   if (r.databreachcause !== "Cyberattack") { skip("Washington: another cause"); continue; }
   found.push({ from: "WA", name: r.name, people: number(r.washingtoniansaffected), date: (r.datesubmitted || "").slice(0, 10), started: (r.datestart || "").slice(0, 10), ransom: r.cyberattacktype === "Ransomware", link: `https://data.wa.gov/resource/sb4j-ca4h.json?id=${number(r.id)}` });
 }
-for (const [row] of read("hi.html").matchAll(/<tr[\s\S]*?<\/tr>/g)) {
-  const [date, , name, type, people] = [...row.matchAll(/<td[\s\S]*?<\/td>/g)].map(([c]) => text(c.replace(/<[^>]*>/g, " ").replaceAll("&amp;", "&"), 300));
-  if (!/^Hacker/.test(type || "")) continue;
+for (const [row] of read("hi.html").matchAll(/<tr[\s\S]*?<\/tr>/gi)) {
+  const [date, , name, type, people] = [...row.matchAll(/<td[\s\S]*?<\/td>/gi)].map(([c]) => text(c.replace(/<[^>]*>/g, " ").replaceAll("&amp;", "&"), 300));
+  if (!/^Hacker/i.test(type || "")) continue;
   const [, y, m, d] = /^(\d{4})\/(\d\d?)\.(\d\d?)$/.exec(date) || [];
-  found.push({ from: "HI", name, people: number(people), date: y ? `${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")}` : american(date), link: /href="(https:[^"]+\.pdf)"/.exec(row)?.[1] });
+  found.push({ from: "HI", name, people: number(people), date: y ? `${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")}` : american(date), link: /href=["'](https:[^"']+\.pdf)["']/i.exec(row)?.[1] });
 }
 
 const days = (a, b) => Math.abs(Date.parse(a) - Date.parse(b)) / 864e5;
 const same = (a, b) => a.some((x) => b.some((y) => normalOrg(x) === normalOrg(y) || alike(x, y)));
-/** Notices or entries by the first word of their names, so that each one is compared with a few others and not with all. */
-const shelf = () => { const all = new Map(), first = (x) => normalOrg(x.split(/[\s,/-]+/).find((w) => normalOrg(w)) || x); return { put: (names, v) => { for (const w of new Set(names.map(first))) all.set(w, [...(all.get(w) || []), v]); }, near: (names) => [...new Set(names.flatMap((x) => all.get(first(x)) || []))] }; };
+/** Notices or entries by the first word of their names and by the whole name ("HealthEquity", "Health Equity"), so that each one is compared with a few others and not with all. */
+const shelf = () => { const all = new Map(), first = (x) => normalOrg(x.split(/[\s,/-]+/).find((w) => normalOrg(w)) || x); const keys = (x) => [first(x), normalOrg(x)]; return { put: (names, v) => { for (const w of new Set(names.flatMap(keys))) all.set(w, [...(all.get(w) || []), v]); }, near: (names) => [...new Set(names.flatMap(keys).flatMap((k) => all.get(k) || []))] }; };
 const list = [], seen = shelf(), ORDER = ["HHS", "WA", "HI"]; // HHS counts people in the whole country, the states only their own
 for (const n of found.filter((n) => n.people >= SMALLEST && n.date && n.name).sort((a, b) => ORDER.indexOf(a.from) - ORDER.indexOf(b.from) || b.people - a.people)) {
   n.names = namesOf(n.name); n.also = [];
   const twin = seen.near(n.names).find((o) => same(o.names, n.names) && days(o.date, n.date) <= (o.from === n.from ? 45 : 120));
   if (!twin) { list.push(n); seen.put(n.names, n); continue; }
   skip("the same attack in two notices");
+  const more = n.names.filter((x) => !twin.names.includes(x)); twin.names.push(...more); seen.put(more, twin); // a third notice may use only the other name
   if (twin.from !== n.from) twin.also.push({ from: n.from, link: n.link });
   twin.ransom ||= n.ransom; if (n.date < twin.date) twin.date = n.date;
   if (!twin.started && n.started <= twin.date) twin.started = n.started;

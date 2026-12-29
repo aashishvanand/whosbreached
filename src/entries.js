@@ -19,12 +19,12 @@ export function add(env, id, v, { origin, record = null, logo = "", now = Date.n
 
 /**
  * The same organisation in the same country within 45 days counts as the same attack. Have I Been Pwned can list one
- * long after it happened, so for its entries the day of the attack counts too.
+ * long after it happened, and a US register can be told late, so for their entries the day of the attack counts too.
  */
 export const near = (a, b) => Math.abs(Date.parse(a) - Date.parse(b)) <= 45 * 864e5;
 export async function sameAttack(env, org, country, date) {
   const { results } = await env.DB.prepare("SELECT * FROM incidents WHERE org_key = ?1 AND (country = ?2 OR country = 'ZZ' OR ?2 = 'ZZ')").bind(normalOrg(org), country).all();
-  return results.filter((r) => near(r.date, date) || (r.origin === "hibp" && r.started && near(r.started, date)));
+  return results.filter((r) => near(r.date, date) || (["hibp", "notice"].includes(r.origin) && r.started && near(r.started, date)));
 }
 
 /** How many days a report lies from an entry: from the day it was reported or the day it happened, whichever is nearer. */
@@ -40,12 +40,19 @@ export function alike(a, b) {
   let n = 0; for (const w of y) if (w === x[n]) n++;
   return n === x.length;
 }
-/** The same attack under a slightly different name: only between a headline and another source, and only within 14 days. */
+/**
+ * The same attack under a slightly different name: only between a headline or a register's notice and another source, and
+ * only within 14 days. For a notice the day of the attack counts too.
+ */
 export async function nearlySame(env, org, country, date, where = "") {
   const first = Date.parse(date) - 14 * 864e5, last = Date.parse(date) + 14 * 864e5, d = (n) => new Date(n).toISOString().slice(0, 10);
-  const { results } = await env.DB.prepare(`SELECT * FROM incidents WHERE date BETWEEN ? AND ? ${where}`).bind(d(first), d(last)).all();
+  const { results } = await env.DB.prepare(`SELECT * FROM incidents WHERE (date BETWEEN ?1 AND ?2 OR (origin = 'notice' AND started BETWEEN ?1 AND ?2)) ${where}`).bind(d(first), d(last)).all();
   return results.filter((r) => (r.country === country || r.country === "ZZ" || country === "ZZ") && alike(r.org, org));
 }
+
+/** What we call the US registers in a link. A reader that renews an entry's links knows by this name that another one added it. */
+export const REGISTERS = { HHS: "US health department (HHS)", WA: "Washington State Attorney General", HI: "Hawaii Office of Consumer Protection" };
+export const isRegister = (s) => Object.values(REGISTERS).includes(s.name);
 
 /** Puts the hand-checked first entries in, once, on an empty site. */
 export async function firstEntries(env) {

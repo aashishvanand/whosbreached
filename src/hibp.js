@@ -2,7 +2,7 @@
 // whole history, later runs only what changed. Only the company-level list is read: no email address is ever looked up.
 import { checkIncident, COUNTRIES, day, hostedLogo, latestDay, normalOrg, publicUrl, text } from "../public/validate.js";
 import { usedAI } from "./ai.js";
-import { COLUMNS, alike, closest, monthOf, near } from "./entries.js";
+import { COLUMNS, alike, closest, isRegister, monthOf, near } from "./entries.js";
 import { mergeSources, shorten, tells } from "./feed.js";
 
 const NAME = "hibp", LIST = "https://haveibeenpwned.com/api/v3/breaches", EVERY = 6 * 36e5, SMALLEST = 900, MANY = 10;
@@ -64,10 +64,10 @@ export function toEntry(b, now = Date.now()) {
 
 const DATA = ["org", "country", "date", "started", "started_kind", "status", "ai", "grp", "grp_status", "summary", "sources", "logo"];
 const rowOf = (b, { logo, ...v }, now) => ({ id: "hibp-" + b.Name.toLowerCase().replace(/[^\w-]/g, "-"), org: v.org, org_key: normalOrg(v.org), country: v.country, date: v.date, started: v.started, started_kind: v.startedKind, status: v.status, ai: v.ai, grp: v.group, grp_status: v.groupStatus, summary: v.summary, sources: JSON.stringify(v.sources), logo, origin: "hibp", record: "HIBP-" + b.Name, rev: 0, changed: new Date(now).toISOString() });
-/** The same attack in an entry from elsewhere. This list often comes months after the attack, so both of its days count. */
+/** The same attack in an entry from elsewhere. This list often comes months after the attack, so both of its days count. When only one day is known, it may be either. */
 export const twinOf = (row, others) => closest(others.filter((o) => {
   if (o.country !== row.country && o.country !== "ZZ" && row.country !== "ZZ") return false;
-  const pairs = [[o.date, row.date], [o.date, row.started], [o.started, row.started]].filter(([a, b]) => a && b);
+  const pairs = [[o.date, row.date], [o.date, row.started], [o.started, row.started || row.date]].filter(([a, b]) => a && b);
   return o.org_key === row.org_key ? pairs.some(([a, b]) => near(a, b)) : alike(o.org, row.org) && pairs.some(([a, b]) => Math.abs(Date.parse(a) - Date.parse(b)) <= 14 * 864e5);
 }), row.started || row.date);
 /**
@@ -99,7 +99,7 @@ export async function readHibp(env, { fetcher = fetch, now = Date.now(), smalles
       const row = rowOf(b, entry, now);
       if (!old) { if (known.has(pageOf(b.Name))) count("listed already"); else fresh.push(row); continue; }
       if (old.origin !== "hibp" || old.gone === "person") { count("kept"); continue; } // a person's words and take-downs win
-      row.sources = JSON.stringify(mergeSources(JSON.parse(row.sources), JSON.parse(old.sources).filter((s) => s.date))); // headlines found meanwhile, which carry a day, stay
+      row.sources = JSON.stringify(mergeSources(JSON.parse(row.sources), JSON.parse(old.sources).filter((s) => s.date || isRegister(s)))); // headlines found meanwhile, which carry a day, and links to US registers stay
       row.logo ||= old.logo;
       if (!old.gone && DATA.every((f) => old[f] === row[f])) { count("same"); continue; }
       rows.push(row); count("updated");

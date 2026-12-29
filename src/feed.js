@@ -1,7 +1,7 @@
 // Reads Incident Details (incidentdetails.com, CC BY 4.0) and keeps the calendar in step with it, with nobody involved.
 import { checkIncident, normalOrg, publicUrl, text, day, latestDay, COUNTRIES } from "../public/validate.js";
 import { usedAI } from "./ai.js";
-import { add, closest, markDirty, nearlySame, sameAttack } from "./entries.js";
+import { add, closest, isRegister, markDirty, nearlySame, sameAttack } from "./entries.js";
 
 // Raise RULES when a change to this file should also reach entries that are already here: every one of them is then
 // looked up once more, with the requests that a run has to spare.
@@ -147,7 +147,7 @@ export const mergeSources = (first, more) => { const all = [...first]; for (cons
 const mergeLinks = (first, more) => mergeSources([], telling([...first, ...more], (s) => s.url)); // the same, without front pages when there is something better
 const isHibp = (s) => s.url.startsWith("https://haveibeenpwned.com/Breach/"); // this link is how that reader knows the attack is listed
 const FIELDS = ["org", "country", "date", "started", "started_kind", "status", "ai", "grp", "grp_status", "summary", "sources"];
-const found = (s) => isHibp(s) || !!s.date; // links that other readers added: Have I Been Pwned's page, and headlines, which carry a day
+const found = (s) => isHibp(s) || isRegister(s) || !!s.date; // links that other readers added: Have I Been Pwned's page, US registers, and headlines, which carry a day
 async function save(env, record, v, now, sure = true) {
   const mine = await env.DB.prepare("SELECT * FROM incidents WHERE record = ?").bind(record).first();
   if (!sure && mine && !mine.gone && mine.country !== "ZZ") v = { ...v, country: mine.country }; // the home country couldn't be asked this time

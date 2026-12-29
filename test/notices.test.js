@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import NOTICES from "../data/notices.json" with { type: "json" };
 import { readNotices, toEntry } from "../src/notices.js";
 import { publish } from "../src/entries.js";
+import { readHibp } from "../src/hibp.js";
 import { readFilters, search } from "../src/read.js";
 import { save, NOW } from "./help/feed.js";
 import { record, testEnv } from "./help/env.js";
@@ -36,4 +37,30 @@ test("an attack that is listed gets the link, a take-down stays, and the feed ta
   [r, ...more] = await rows(b); assert.equal(more.length, 0); assert.equal(r.gone, "person"); assert.doesNotMatch(r.sources, /ocrportal/);
   const c = testEnv(); await readNotices(c, { list, now: NOW }); await save(c, [feed]);
   [r, ...more] = await rows(c); assert.equal(more.length, 0); assert.deepEqual([r.origin, r.record], ["feed", feed.id]); assert.match(r.sources, /ocrportal/);
+});
+test("a late notice is matched by the day of the attack, in either order, and a take-down stays", async () => {
+  const late = notice({ started: "2026-06-01" });
+  for (const name of ["Acme Health", "Acme Health Partners"]) {
+    const feed = record({ victim: { name, countries: ["US"] }, dates: { disclosed: "2026-06-03", occurred: "2026-06-01" } });
+    const a = testEnv({ FEED_FROM: "2026-01-01" }); await readNotices(a, { list: [late], now: NOW }); await a.DB.prepare("UPDATE incidents SET gone = 'person'").run(); await save(a, [feed]);
+    const [r, ...more] = await rows(a); assert.equal(more.length, 0, name); assert.deepEqual([r.record, r.gone], [feed.id, "person"]);
+  }
+  for (const gone of ["", "person"]) { // here the notice knows one day only, and the entry was listed long after it
+    const b = testEnv(); await readNotices(b, { list: [late], now: NOW }); await b.DB.prepare("UPDATE incidents SET origin = 'hibp', record = 'HIBP-Acme', sources = '[]', gone = ?").bind(gone).run();
+    const { tally } = await readNotices(b, { list: [notice({ record: "HHS-2026-06-01-acme-health", date: "2026-06-01" })], now: NOW, batch: "2" });
+    assert.deepEqual(tally, { added: 0, joined: gone ? 0 : 1, "listed already": gone ? 1 : 0 }); assert.equal((await rows(b)).length, 1);
+  }
+});
+test("a register's link stays when the feed or Have I Been Pwned renews its entry", async () => {
+  const wa = notice({ record: "WA-2026-12-05-acme-health", from: "WA", link: "https://data.wa.gov/resource/sb4j-ca4h.json?id=7" });
+  for (const n of [notice(), wa]) {
+    const a = testEnv(), feed = record({ victim: { name: "Acme Health", countries: ["US"] } }); await save(a, [feed]); await readNotices(a, { list: [n], now: NOW });
+    await save(a, [feed, { ...feed, summary: "Acme Health said on 5 December 2026 that attackers had copied the records of its patients." }]);
+    let [r, ...more] = await rows(a); assert.equal(more.length, 0); assert.match(r.summary, /patients/); assert.match(r.sources, /ocrportal|data\.wa\.gov/);
+    const b = testEnv(), list = [{ Name: "Acme", Title: "Acme Health", Domain: "acme.com", BreachDate: "2026-12-01", AddedDate: "2026-12-10T08:00:00Z", Description: "In December 2026, the clinic Acme Health suffered a data breach.", IsVerified: true }];
+    const read = (now) => readHibp(b, { fetcher: async () => Response.json(list), now, smallest: 1 });
+    await read(NOW); assert.equal((await readNotices(b, { list: [n], now: NOW })).tally.joined, 1);
+    assert.deepEqual((await read(NOW + 7 * 36e5)).tally, { same: 1 });
+    [r, ...more] = await rows(b); assert.equal(more.length, 0); assert.match(r.sources, /ocrportal|data\.wa\.gov/);
+  }
 });
