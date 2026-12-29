@@ -152,9 +152,9 @@ async function save(env, record, v, now, sure = true) {
   const mine = await env.DB.prepare("SELECT * FROM incidents WHERE record = ?").bind(record).first();
   if (!sure && mine && !mine.gone && mine.country !== "ZZ") v = { ...v, country: mine.country }; // the home country couldn't be asked this time
   if (!mine) {
-    // An entry made from a headline or from Have I Been Pwned: the feed's record knows more, so it takes that entry over
+    // An entry made from a headline, a US register or Have I Been Pwned: the feed's record knows more, so it takes that entry over
     // and keeps its links and the earlier day.
-    const thin = closest([...await sameAttack(env, v.org, v.country, v.date), ...await nearlySame(env, v.org, v.country, v.date, "AND origin IN ('news', 'hibp')")].filter((r) => r.origin === "hibp" || (r.origin === "news" && !r.record)), v.date);
+    const thin = closest([...await sameAttack(env, v.org, v.country, v.date), ...await nearlySame(env, v.org, v.country, v.date, "AND origin IN ('news', 'hibp', 'notice')")].filter((r) => ["hibp", "notice"].includes(r.origin) || (r.origin === "news" && !r.record)), v.date);
     if (thin) {
       const links = JSON.parse(thin.sources), sources = mergeLinks(mergeLinks(v.sources, links.filter(isHibp)), links);
       const date = thin.date < v.date ? thin.date : v.date, started = [v.started, thin.started].find((d) => d && d <= date) || "";

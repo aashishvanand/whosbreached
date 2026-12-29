@@ -65,7 +65,7 @@ export function toEntry(b, now = Date.now()) {
 const DATA = ["org", "country", "date", "started", "started_kind", "status", "ai", "grp", "grp_status", "summary", "sources", "logo"];
 const rowOf = (b, { logo, ...v }, now) => ({ id: "hibp-" + b.Name.toLowerCase().replace(/[^\w-]/g, "-"), org: v.org, org_key: normalOrg(v.org), country: v.country, date: v.date, started: v.started, started_kind: v.startedKind, status: v.status, ai: v.ai, grp: v.group, grp_status: v.groupStatus, summary: v.summary, sources: JSON.stringify(v.sources), logo, origin: "hibp", record: "HIBP-" + b.Name, rev: 0, changed: new Date(now).toISOString() });
 /** The same attack in an entry from elsewhere. This list often comes months after the attack, so both of its days count. */
-const twinOf = (row, others) => closest(others.filter((o) => {
+export const twinOf = (row, others) => closest(others.filter((o) => {
   if (o.country !== row.country && o.country !== "ZZ" && row.country !== "ZZ") return false;
   const pairs = [[o.date, row.date], [o.date, row.started], [o.started, row.started]].filter(([a, b]) => a && b);
   return o.org_key === row.org_key ? pairs.some(([a, b]) => near(a, b)) : alike(o.org, row.org) && pairs.some(([a, b]) => Math.abs(Date.parse(a) - Date.parse(b)) <= 14 * 864e5);

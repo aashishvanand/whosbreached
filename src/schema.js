@@ -8,8 +8,8 @@ export const SCHEMA = [
     ai TEXT NOT NULL,                 -- none, claimed or confirmed
     grp TEXT NOT NULL DEFAULT '', grp_status TEXT NOT NULL DEFAULT 'none',
     summary TEXT NOT NULL, sources TEXT NOT NULL, logo TEXT NOT NULL DEFAULT '',
-    origin TEXT NOT NULL,             -- person (checked by a reviewer), feed, hibp or news
-    record TEXT UNIQUE,               -- the source's own id for this attack: INC-… or HIBP-…
+    origin TEXT NOT NULL,             -- person (checked by a reviewer), feed, hibp, news or notice (a US register)
+    record TEXT UNIQUE,               -- the source's own id for this attack: INC-…, HIBP-…, or HHS-…, WA-… and HI-… for a US register
     gone TEXT NOT NULL DEFAULT '',    -- '' shows; 'feed' = withdrawn at its source; 'person' = taken down here, never comes back
     rev INTEGER NOT NULL DEFAULT 0, changed TEXT NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS incidents_date ON incidents (date)`,
