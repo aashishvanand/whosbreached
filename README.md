@@ -8,6 +8,7 @@ Live at [whosbreached.com](https://whosbreached.com). [How it works](docs/archit
 
 - **Calendar** by month, with filters for country, cause and hacking group.
 - **A page for each country and month**, such as `/sg` for Singapore and `/2016-05`, written by the server so that search engines and link previews can read it.
+- **A picture for shared links.** A link to a country shows its name, how many attacks were reported in the last 90 days and the latest confirmed ones. Other pages show the site's own picture.
 - **Opens on the visitor's own country** when that country has something from the last 90 days. `/all` shows every country. Cloudflare says which country the connection comes from; the site doesn't store it. Search engines and programs aren't sent on.
 - **Updates itself** every 15 minutes from two open lists, Incident Details and Have I Been Pwned, and from the headlines of trusted news outlets. Nobody has to press anything.
 - **A calendar link** to subscribe to, for everything (`/calendar.ics`), one country (`/sg.ics`) or one cause (`?cause=ai`). Never more than three entries a day, no alerts, and nothing that marks people as busy.
@@ -35,6 +36,7 @@ One Cloudflare Worker with static files. No framework, no build step, and nothin
 | Logos | `src/logo.js` |
 | Calendar link | `src/ics.js` |
 | Country pages, Markdown, `llms.txt`, OpenAPI | `src/pages.js` |
+| Pictures for shared links to a country | `src/card.js`, `data/letters.json`, `scripts/letters.py` |
 | JSON API filters and the MCP server | `src/read.js`, `src/mcp.js` |
 | First 30 entries, checked by hand against the linked articles | `data/incidents.json` |
 
@@ -122,6 +124,8 @@ The history, and newer large data breaches, come from [Have I Been Pwned](https:
 Large US attacks, most of them from before 2025, come from the public registers of the [US health department](https://ocrportal.hhs.gov/ocr/breach/breach_report.jsf), [Washington State](https://www.atg.wa.gov/data-breach-notifications) and [Hawaii](https://cca.hawaii.gov/ocp/notices/security-breach/). Only facts are taken, in our own words, and each entry links to its register.
 
 Some headlines are found through [the GDELT Project](https://www.gdeltproject.org), which asks for this credit. Check an outlet's terms before you add its feed: the BBC, for one, asks for permission first. TechCrunch allows its feed with credit and a link. The Record, SecurityWeek and Security Affairs offer theirs openly and publish no terms for it that we could find. BleepingComputer starts paused, because its terms haven't been read yet.
+
+The letters in the pictures for shared links are drawn from the fonts [Outfit](https://github.com/google/fonts/tree/main/ofl/outfit) and [Inter](https://github.com/google/fonts/tree/main/ofl/inter), both under the SIL Open Font License.
 
 Seven logo shapes come from [Simple Icons](https://simpleicons.org) (CC0, licence in `data/simple-icons-LICENSE.md`). Company names and logos belong to their owners.
 
