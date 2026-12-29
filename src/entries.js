@@ -5,7 +5,7 @@ import FIRST from "../data/incidents.json" with { type: "json" };
 export const toIncident = (r) => ({
   id: r.id, org: r.org, country: r.country, date: r.date, started: r.started, startedKind: r.started_kind, status: r.status,
   ai: r.ai, group: r.grp, groupStatus: r.grp_status, summary: r.summary, sources: JSON.parse(r.sources), logo: /^(copy:|drop$)/.test(r.logo) ? "" : r.logo, // those two are notes to the Worker
-  ...(r.record ? { record: r.record } : {}), ...(r.origin === "feed" ? { auto: true } : r.origin === "news" ? { headline: true } : {}), rev: r.rev, changed: r.changed,
+  ...(r.record ? { record: r.record } : {}), ...(r.sector ? { sector: r.sector } : {}), ...(r.origin === "feed" ? { auto: true } : r.origin === "news" ? { headline: true } : {}), rev: r.rev, changed: r.changed,
 });
 export const monthOf = (date) => date.slice(0, 7);
 export const markDirty = (env, ...dates) => [...new Set(dates.map(monthOf))].map((m) => env.DB.prepare("INSERT OR IGNORE INTO dirty (month) VALUES (?)").bind(m));
@@ -76,7 +76,7 @@ export async function publish(env) {
     const some = results.map((r) => r.month), list = JSON.stringify(some);
     await env.DB.prepare("DELETE FROM dirty WHERE month IN (SELECT value FROM json_each(?))").bind(list).run(); // first, so a change made meanwhile marks it again
     try {
-      const { results: rows } = await env.DB.prepare("SELECT * FROM incidents WHERE substr(date, 1, 7) IN (SELECT value FROM json_each(?)) AND gone = '' ORDER BY date DESC, org").bind(list).all();
+      const { results: rows } = await env.DB.prepare("SELECT i.*, s.sector FROM incidents i LEFT JOIN sectors s ON s.record = i.record WHERE substr(date, 1, 7) IN (SELECT value FROM json_each(?)) AND gone = '' ORDER BY date DESC, org").bind(list).all();
       const byMonth = new Map(some.map((m) => [m, []])); for (const r of rows) byMonth.get(monthOf(r.date)).push(toIncident(r));
       await Promise.all([...byMonth].map(([m, l]) => env.DATA.put("month:" + m, JSON.stringify(l))));
     } catch (e) { await env.DB.batch(markDirty(env, ...some)); throw e; }

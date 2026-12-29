@@ -49,7 +49,7 @@ It runs every 15 minutes. Each step stands alone, so one that fails doesn't stop
 4. **News** (`src/news.js`, `src/headline.js`). Reads new headlines from the trusted outlets. Plain rules, not an AI model, decide what each one says.
 5. **Publish** (`src/entries.js`). Writes every month that changed from D1 to KV.
 6. **Alert** (`src/alert.js`). Emails the owner when a report has arrived since the last run, when a source has been down for hours, and when it works again. Each thing is told once. It is off until the secret `ALERT_TO` is set. It can't tell when the updates themselves stop: the site's footer does that, with the time of the last good check.
-7. **Logos** (`src/logo.js`). Asks Wikidata's public API for organisations that have no logo yet, 40 a run, and links to the ones that Wikimedia Commons marks as public domain. If the name and country don't point to exactly one organisation, the entry shows initials, because a wrong logo accuses the wrong company. A logo that a reader sent from some other site is copied here.
+7. **Logos** (`src/logo.js`). Asks Wikidata's public API for organisations that have no logo yet, 40 a run, and links to the ones that Wikimedia Commons marks as public domain. If the name and country don't point to exactly one organisation, the entry shows an icon for its kind of organisation, because a wrong logo accuses the wrong company. A logo that a reader sent from some other site is copied here.
 
 ## What a headline can do
 
