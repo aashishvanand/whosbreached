@@ -3,9 +3,13 @@
 import LETTERS from "../data/letters.json" with { type: "json" };
 
 const { width: W, height: H, palette, fonts } = LETTERS;
+const COLOURS = Uint8Array.from(palette.join("").match(/../g), (x) => parseInt(x, 16));
 const LEFT = 70, ROOM = 550; // the words stand left of the calendar
 const through = async (bytes, stream) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
-const unpack = (s) => through(Uint8Array.from(atob(s), (c) => c.charCodeAt(0)), new DecompressionStream("deflate"));
+function unpack(s) {
+  const raw = atob(s), bytes = new Uint8Array(raw.length); for (let n = 0; n < raw.length; n++) bytes[n] = raw.charCodeAt(n);
+  return through(bytes, new DecompressionStream("deflate"));
+}
 let parts; // unpacked once, then kept for as long as this Worker lives
 
 /** The text in letters that we have: "Škoda" stays or becomes "Skoda". Null when some can't be shown, as in "Сбербанк". */
@@ -16,17 +20,20 @@ function letters(font, s) {
 const space = (font, a, b) => fonts[font].kern[a + b] || 0;
 const wide = (font, s) => letters(font, s).reduce((x, c, n, all) => x + fonts[font].glyphs[c][4] + space(font, all[n - 1], c), 0);
 
+/** The words as they will be drawn. A word can be a lone accent, which leaves nothing. */
+const words = (font, s) => (letters(font, s) || []).join("").split(" ").filter(Boolean);
 /** Breaks a text into lines that fit, or answers null when it needs more than `most`. */
 export function lines(font, s, most) {
-  if (!letters(font, s)) return null;
-  const out = [];
-  for (const word of s.split(" ")) { const longer = out.length ? `${out.at(-1)} ${word}` : word; if (out.length && wide(font, longer) <= ROOM) out[out.length - 1] = longer; else out.push(word); }
+  const all = words(font, s), out = []; if (!all.length) return null;
+  for (const word of all) {
+    const longer = out.length ? `${out.at(-1)} ${word}` : word; if (out.length && wide(font, longer) <= ROOM) out[out.length - 1] = longer; else out.push(word);
+  }
   return out.length <= most && out.every((l) => wide(font, l) <= ROOM) ? out : null;
 }
 /** As many names as fit, whole ones only. */
 export function naming(names, most = 3) {
-  let some = [], best = null;
-  for (const n of names) { if (some.length === most) break; const fits = lines("small", `Latest confirmed: ${[...some, n].join(", ")}`, 2); if (fits) { some.push(n); best = fits; } }
+  const some = []; let best = null;
+  for (const n of names.map((n) => words("small", n).join(" ")).filter(Boolean)) { if (some.length === most) break; const fits = lines("small", `Latest confirmed: ${[...some, n].join(", ")}`, 2); if (fits) { some.push(n); best = fits; } }
   return best || [];
 }
 
@@ -59,7 +66,6 @@ export async function card(title, facts, names) {
   y += huge ? -16 : 4; for (const l of facts) { write(dots, ink, "text", l, y); y += 46; }
   last.forEach((l, n) => write(dots, ink, "small", l, 544 - (last.length - 1 - n) * 36));
   const size = new Uint8Array(13), view = new DataView(size.buffer); view.setUint32(0, W); view.setUint32(4, H); size.set([8, 3], 8); // one byte a dot, which picks a colour from the palette
-  const colours = Uint8Array.from(palette.join("").match(/../g), (x) => parseInt(x, 16));
-  const bytes = [Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10), chunk("IHDR", size), chunk("PLTE", colours), chunk("IDAT", await through(dots, new CompressionStream("deflate"))), chunk("IEND", new Uint8Array())];
+  const bytes = [Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10), chunk("IHDR", size), chunk("PLTE", COLOURS), chunk("IDAT", await through(dots, new CompressionStream("deflate"))), chunk("IEND", new Uint8Array())];
   return new Uint8Array(await new Blob(bytes).arrayBuffer());
 }

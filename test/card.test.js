@@ -26,15 +26,22 @@ test("the picture is a sound PNG, with the words left of the calendar", async ()
 test("every country's name fits, and names of organisations only whole", () => {
   for (const c of COUNTRIES.filter((c) => c !== "ZZ")) assert.ok(lines("huge", countryName(c), 2) || lines("large", countryName(c), 3), countryName(c));
   assert.deepEqual(naming(["Сбербанк", "Škoda", "A".repeat(90), "B", "C", "D"]), ["Latest confirmed: Škoda, B, C"]); assert.deepEqual(naming(["기꾸미집"]), []);
+  assert.deepEqual(naming(["\u0301", "m".repeat(14) + " \u0301", "Two  spaces"]), ["Latest confirmed:", "mmmmmmmmmmmmmm, Two spaces"], "a lone accent is no word");
 });
 test("a country's page shows its own picture; one with nothing recent shows the site's", async () => {
-  const kept = globalThis.caches; globalThis.caches = { default: { match: async () => undefined, put: async () => {} } };
+  // Node has no HTMLRewriter: this one gives back only what the page adds to its head.
+  const { caches: kept, HTMLRewriter: rewriter } = globalThis; globalThis.HTMLRewriter = class { on(at, h) { if (at === "head") h.element({ append: (s) => { this.head = s; } }); return this; } transform() { return new Response(this.head); } };
+  globalThis.caches = { default: { match: async () => undefined, put: async () => {} } };
   try {
-    const env = testEnv(), at = (path) => worker.fetch(new Request("https://whosbreached.com" + path), env, { waitUntil() {} });
+    const env = testEnv({ ASSETS: { fetch: async () => new Response("") } }), at = (path) => worker.fetch(new Request("https://whosbreached.com" + path), env, { waitUntil() {} });
     for (const status of ["confirmed", "reported"]) await add(env, { org: status + " Org", country: "SG", date: iso(Date.now()), status, ai: "none", groupStatus: "none", summary: "It said it was attacked.", sources: [{ url: "https://news.example.com/" + status }] });
     await publish(env); const res = await at("/og/sg.png"); assert.deepEqual([res.status, res.headers.get("content-type")], [200, "image/png"]);
+    const odd = testEnv(); await add(odd, { org: "m".repeat(14) + " \u0301", country: "SG", date: iso(Date.now()), status: "confirmed", ai: "none", groupStatus: "none", summary: "It said it was attacked.", sources: [{ url: "https://news.example.com/odd" }] });
+    await publish(odd); assert.equal((await worker.fetch(new Request("https://whosbreached.com/og/sg.png"), odd, { waitUntil() {} })).status, 200, "an odd name breaks nothing");
     assert.deepEqual(Buffer.from(await res.arrayBuffer()), Buffer.from(await card("Singapore", ["2 cyber attacks reported", "in the last 90 days"], ["confirmed Org"])), "it names only what is confirmed");
     const none = await at("/og/fr.png"); assert.deepEqual([none.status, none.headers.get("location")], [302, "https://whosbreached.com/og.png"]);
+    const shown = async (path) => /property="og:image" content="([^"]*)"/.exec(await (await at(path)).text())?.[1];
+    assert.equal(await shown("/sg"), `https://whosbreached.com/og/sg.png?day=${iso(Date.now())}`); for (const p of ["/fr", "/"]) assert.equal(await shown(p), "https://whosbreached.com/og.png", p);
     for (const p of ["/og/xx.png", "/og/zz.png", "/og/SG.png", "/og/sg.jpg"]) assert.equal((await at(p)).status, 404, p);
-  } finally { globalThis.caches = kept; }
+  } finally { Object.assign(globalThis, { caches: kept, HTMLRewriter: rewriter }); }
 });
