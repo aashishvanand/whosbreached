@@ -46,6 +46,15 @@ test("the public site has no way to review, whatever key is sent", async () => {
   for (const [method, path] of [["GET", "/api/review"], ["POST", "/api/review/x/publish"], ["POST", "/api/review/x/reject"], ["POST", `/api/incidents/${id}/take-down`], ["POST", "/api/outlets/new/add"]]) assert.equal((await worker.fetch(new Request("https://whosbreached.com" + path, { method, headers, body: method === "POST" ? "{}" : undefined }), env, ctx)).status, 404, path);
   assert.equal((await desk.find(env, "maybank")).length, 1);
 });
+test("reports: a script is stopped before the database, and neither a sender nor its wider network can fill the queue", async () => {
+  const ctx = { waitUntil() {} }, send = (env, ip, n, path = "/api/suggestions") => worker.fetch(new Request("https://whosbreached.com" + path, { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": ip }, body: JSON.stringify({ ...said, summary: `It was attacked, report ${n}.` }) }), env, ctx).then((r) => r.status);
+  const many = async (env, count, ip) => { const got = {}; for (let n = 0; n < count; n++) { const s = await send(env, ip(n), n); got[s] = (got[s] || 0) + 1; } return got; };
+  assert.deepEqual(await many(testEnv(), 12, () => "192.0.2.7"), { 201: 10, 429: 2 });
+  const env = testEnv(); assert.deepEqual(await many(env, 40, (n) => `2001:db8:1:${n.toString(16)}::1`), { 201: 30, 429: 10 }); assert.equal(await send(env, "2001:db8:2::1", 99), 201, "another network may still report");
+  const dead = { prepare() { throw new Error("the database was asked"); } };
+  assert.equal(await send({ DB: dead, TURNSTILE_SECRET: "s", TURNSTILE_SITEKEY: "k" }, "192.0.2.7", 1), 403, "no token");
+  assert.equal(await send({ DB: dead, REPORT_LIMIT: { limit: async ({ key }) => ({ success: key !== "192.0.2.7" }) } }, "192.0.2.7", 1), 429);
+});
 test("one IPv6 network counts as one sender", () => {
   const who = (ip) => sender(new Request("https://x.test", { headers: { "cf-connecting-ip": ip } }));
   assert.equal(who("2001:db8:1:2:aaaa::1"), who("2001:0db8:0001:0002:ffff:1:2:3")); assert.notEqual(who("2001:db8:1:2::1"), who("2001:db8:1:3::1")); assert.equal(who("2001:db8::1"), "2001:db8:0:0::/64"); assert.equal(who("192.0.2.7"), "192.0.2.7");

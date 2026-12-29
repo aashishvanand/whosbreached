@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import worker from "../src/index.js";
 import { publish } from "../src/entries.js";
-import { sitemap } from "../src/pages.js";
+import { sitemap, standing } from "../src/pages.js";
 import { iso } from "../src/read.js";
 import { publish as add } from "../scripts/desk.js";
 import { testEnv } from "./help/env.js";
@@ -12,6 +12,9 @@ const site = async () => { const env = testEnv(); for (const date of [today, "20
 globalThis.caches ??= { default: { match: async () => new Response("the page"), put: async () => {} } }; // every page counts as ready, so only the way there is tested
 const open = async (env, path, country, mode = "navigate") => { const r = new Request("https://whosbreached.com" + path, { headers: { accept: "text/html" } }); Object.defineProperty(r, "cf", { value: { country } }); const get = r.headers.get.bind(r.headers); r.headers.get = (k) => k === "sec-fetch-mode" ? mode : get(k); const res = await worker.fetch(r, env, { waitUntil() {} }); return [res.status, res.headers.get("location")]; };
 
+test("how certain an attack is reads apart from its cause", () => {
+  assert.equal(standing({ status: "confirmed", ai: "none", group: "" }), "Confirmed. Cause: not known yet."); assert.equal(standing({ status: "reported", ai: "claimed", group: "Everest", groupStatus: "claimed" }), "Reported, not confirmed by the organisation. Cause: AI reported, claimed by Everest.");
+});
 test("the home page takes a person to their own country, when it has something new", async () => {
   const env = await site();
   assert.deepEqual(await open(env, "/?x=1", "SG"), [302, "https://whosbreached.com/sg?x=1"]);

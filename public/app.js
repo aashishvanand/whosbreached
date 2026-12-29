@@ -1,4 +1,4 @@
-import { COUNTRIES, checkSuggestion, hostedLogo, publicUrl } from "./validate.js";
+import { COUNTRIES, PROBLEMS, checkCorrection, checkSuggestion, hostedLogo, publicUrl } from "./validate.js";
 import { NAME } from "./site.js";
 import { LOGOS } from "./logos.js";
 import { store } from "./store.js";
@@ -177,7 +177,8 @@ function item(i) {
       const href = publicUrl(s.url);
       return href && el("a", { href, target: "_blank", rel: "noopener noreferrer nofollow ugc" }, `Read at ${s.name || new URL(href).hostname}`);
     })),
-    credit(i));
+    credit(i),
+    store.correct && el("p", { class: "credit" }, el("a", { href: `#fix/${i.date}/${i.id}`, "aria-label": `Report a mistake in the entry on ${i.org}` }, "Report a mistake")));
 }
 /** Keeps the address in step with the picked country or month, so /sg and /2016-05 can be shared. The home page picks the visitor's own country, so everything is at /all. */
 function address() {
@@ -229,16 +230,35 @@ async function send(event) {
   const { value, errors } = checkSuggestion({ ...raw, ai: f.ai.checked });
   showErrors("s-", errors);
   if (errors) return;
-  const token = f["cf-turnstile-response"]?.value;
-  if (store.turnstile && !token) { note.textContent = "Wait for the box above the button to say you're through, then send it again."; return; }
-  $("s-send").disabled = true;
-  try {
-    await store.suggest(value, { turnstile: token });
-    f.reset(); clearDraft();
-    note.textContent = `Thank you. ${value.org} goes on the calendar once a reviewer has checked the article.`;
-  } catch (e) { showErrors("s-", e.errors); note.textContent = e.message; }
-  if (widget) globalThis.turnstile.reset(widget); // a token works once
-  $("s-send").disabled = false;
+  if (await deliver(f, "s-", "suggest", value)) { clearDraft(); note.textContent = `Thank you. ${value.org} goes on the calendar once a reviewer has checked the article.`; }
+}
+/** Sends a checked form. Returns whether it arrived; if it didn't, the form says why and keeps what was typed. */
+async function deliver(f, prefix, page, value) {
+  const note = $(prefix + "note"), token = f["cf-turnstile-response"]?.value; let arrived = false;
+  if (store.turnstile && !token) { note.textContent = "Wait for the box above the button to say you're through, then send it again."; return false; }
+  $(prefix + "send").disabled = true;
+  try { await store[page === "fix" ? "correct" : page](value, { turnstile: token }); f.reset(); arrived = true; } catch (e) { showErrors(prefix, e.errors); note.textContent = e.message; }
+  if (widgets[page]) globalThis.turnstile.reset(widgets[page]); // a token works once
+  $(prefix + "send").disabled = false;
+  return arrived;
+}
+
+// ---- Report a mistake ----
+let fixing = null; // the entry that the form is about
+/** The address names the entry's day and id, so that a link to this form works on its own. */
+async function aim(day, id) {
+  const line = $("c-entry"), here = location.hash; fixing = null; $("c-note").textContent = ""; line.textContent = "Loading the entry"; $("c-send").disabled = true;
+  try { const i = (await store.month(day.slice(0, 7))).find((x) => x.id === id); if (location.hash !== here) return; fixing = i || null; } catch (e) { if (location.hash === here) line.textContent = e.message; return; }
+  line.replaceChildren(...(fixing ? [el("b", {}, fixing.org), `, ${country(fixing.country)}, reported ${dayName(fixing.date, true)}. ${fixing.summary}`] : ["That entry isn't on the calendar any more. ", el("a", { href: "/all" }, "Go to the calendar")]));
+  $("c-send").disabled = !fixing;
+}
+async function sendFix(event) {
+  event.preventDefault();
+  const f = event.target, note = $("c-note"); note.textContent = "";
+  if (f.website.value) { note.textContent = "Thank you. A reviewer will read it."; return; }
+  const { value, errors } = checkCorrection({ entry: fixing?.id, ...Object.fromEntries(["problem", "about", "proof", "email"].map((k) => [k, f[k].value])), ours: f.ours.checked });
+  showErrors("c-", errors);
+  if (!errors && await deliver(f, "c-", "fix", value)) note.textContent = `Thank you. A reviewer will read it and check the entry on ${fixing.org}.`;
 }
 const DRAFT = "suggest-draft";
 const fields = () => [...$("suggest").elements].filter((x) => x.id && x.name && x.name !== "website");
@@ -251,27 +271,33 @@ const ago = (iso) => { const h = (Date.now() - Date.parse(iso)) / 36e5; return h
 
 // ---- Pages ----
 function route() {
-  const at = location.hash.slice(1), page = at === "suggest" ? at : "calendar";
+  const at = location.hash.slice(1), wrong = store.correct && /^fix\/(\d{4}-\d\d-\d\d)\/([\w-]{1,80})$/.exec(at), page = at === "suggest" ? at : wrong ? "fix" : "calendar";
   if (/^\d{4}-\d\d-\d\d$/.test(at) && loaded && chosen !== at) go(at.slice(0, 7), at); // calendar entries link to their day
-  for (const p of ["calendar", "suggest"]) $(p + "-page").hidden = p !== page;
+  for (const p of ["calendar", "suggest", "fix"]) $(p + "-page").hidden = p !== page;
   document.querySelectorAll("nav a").forEach((a) => a.getAttribute("href") === "#" + page ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
   if (asked !== null && asked !== page) scrollTo(0, 0);
   asked = page;
-  if (page === "suggest") check();
+  if (page !== "calendar") check(page);
+  if (wrong) aim(wrong[1], wrong[2]);
 }
 
-/** Cloudflare Turnstile, loaded only when someone opens the form and only when the site has its keys. */
-let widget = null;
-function check() {
-  if (!store.turnstile || widget !== null) return;
-  widget = "";
+/** Cloudflare Turnstile, loaded only when someone opens a form and only when the site has its keys. Each form has its own box. */
+const widgets = {};
+function check(page) {
+  if (!store.turnstile || page in widgets) return;
+  const draw = () => { for (const p of Object.keys(widgets)) widgets[p] ||= globalThis.turnstile.render(p === "fix" ? "#fix-turnstile" : "#turnstile", { sitekey: store.turnstile, action: p, size: "flexible" }); };
+  const loading = Object.keys(widgets).length > 0; widgets[page] = "";
+  if (globalThis.turnstile) return draw();
+  if (loading) return; // the script is on its way and draws both
   const s = el("script", { src: "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit", async: true });
-  s.addEventListener("load", () => { widget = globalThis.turnstile.render("#turnstile", { sitekey: store.turnstile, action: "suggest", size: "flexible" }); });
-  s.addEventListener("error", () => { widget = null; $("s-note").textContent = "The check for real visitors didn't load. If you block scripts, allow challenges.cloudflare.com and reload."; });
+  s.addEventListener("load", draw);
+  s.addEventListener("error", () => { for (const p of Object.keys(widgets)) { delete widgets[p]; $(p === "fix" ? "c-note" : "s-note").textContent = "The check for real visitors didn't load. If you block scripts, allow challenges.cloudflare.com and reload."; } });
   document.head.append(s);
 }
 
 $("s-country").replaceChildren(...countryOptions());
+$("c-problem").replaceChildren(el("option", { value: "" }, "Pick one"), ...Object.entries(PROBLEMS).map(([k, label]) => el("option", { value: k }, label)));
+$("fix").addEventListener("submit", sendFix);
 $("s-date").max = $("s-started").max = today;
 $("subscribe").hidden = !store.calendar;
 $("foot-note").textContent = store.note; $("foot-note").hidden = !store.note;

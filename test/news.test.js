@@ -69,6 +69,15 @@ test("headlines: who was attacked, and whether it is plain enough to publish", (
   })) assert.equal(H(t), want, t);
 });
 
+test("headlines that turn around, or aren't about an attack, never publish by themselves", () => {
+  for (const t of ["Maybank confirms no data breach", "Maybank confirms data breach rumours untrue", "Maybank confirms data breach claims are false", "Maybank confirms cyberattack was unsuccessful", "Maybank discloses data breach never happened",
+    "Maybank reports cyber attack attempt foiled", "Maybank confirms data breach didn’t happen", "Maybank confirms cyberattack, says it was thwarted", "Qantas warns customers of data breach scam emails", "Maybank warns customers of data breach phishing scam",
+    "Maybank warns customers of cyberattacks", "Estonia Telecom warns of cyber attack", "Singtel reveals cyber attack readiness plan", "Singtel reveals data breach response tool", "Allianz reveals data breach insurance", "Heathrow confirms security incident after man climbs fence",
+    "Changi Airport confirms security incident involving drone", "Louvre confirms security breach", "Maybank confirms data breach simulation", "Maybank says no customer data stolen in cyber-attack", "Maybank says customer data stolen in cyber-attack claims are fake"])
+    { const r = readHeadline(t, NOW); assert.ok(!r.sure && !r.plain, t); }
+  for (const t of ["Maybank confirms data breach", "Mistral AI discloses security breach affecting Vibe users", "Harrods confirms cyber-attack & shuts sites", "Maybank discloses ransomware attack that exposed customer records", "Maybank confirms data breach of 2 million customers"]) assert.ok(readHeadline(t, NOW).sure, t);
+  assert.ok(!readHeadline("Maybank hit by data breach rumours", NOW).plain, "two such headlines don't add up to an attack either");
+});
 test("a plain headline publishes itself, an unclear one waits, and nothing is taken twice", async () => {
   const env = testEnv(), w = web({ [BC]: rss([["Aflac discloses data breach after subsidiary hack", bc("a")], ["Carhartt data breach exposes information of 12.9 million accounts", bc("b")], ["Kali Linux 2026.4 released", bc("c")], ["Old Corp discloses data breach", bc("d"), "Mon, 07 Dec 2026 09:00:00 GMT"], ["Evil Corp discloses data breach", "https://evil.example.net/x"]]) });
   await run(env, w); await run(env, w);

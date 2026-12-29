@@ -18,5 +18,6 @@ export const store = {
     if (!months.has(m)) months.set(m, call("/api/calendar/" + m).catch((e) => { months.delete(m); throw e; }));
     return months.get(m);
   },
+  correct: (value, extra) => call("/api/corrections", { method: "POST", body: JSON.stringify({ ...value, ...extra }) }),
   suggest: (value, extra) => call("/api/suggestions", { method: "POST", body: JSON.stringify({ ...value, ...extra }) }),
 };

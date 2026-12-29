@@ -4,7 +4,7 @@
 import { createInterface } from "node:readline";
 import { execFile } from "node:child_process";
 import { parseArgs } from "node:util";
-import { COUNTRIES, LEVELS, checkIncident, latestDay, publicUrl, text } from "../public/validate.js";
+import { COUNTRIES, LEVELS, PROBLEMS, checkIncident, latestDay, publicUrl, text } from "../public/validate.js";
 import { HOST } from "../public/site.js";
 import { countryName } from "../src/read.js";
 import { database } from "./d1.js";
@@ -14,6 +14,7 @@ const HELP = `Who's Breached: review
 
   npm run review                          go through what waits: publish, correct, reject or skip
   npm run review add                      add an attack by hand
+  npm run review correct <name or id>     correct an entry; no source changes it back
   npm run review take-down <name or id>   take an entry off the site for good
   npm run review outlets                  list the trusted news outlets
   npm run review outlets add|pause|resume|remove [name]
@@ -89,10 +90,10 @@ async function form(s, fixed = {}) {
   v.date = await take("date", () => ask("Day the news reported it, YYYY-MM-DD", s.date, field("date")));
   v.started = await take("started", () => ask("Day of the attack if known, or - for none", s.started || "-", (d) => { if (d === "-") return ""; field("date")(d); if (d > v.date) throw new Error("That is after the day it was reported."); return d; }));
   v.startedKind = !v.started ? "" : s.startedKind || "attack";
-  v.status = await take("status", () => choose("How sure is it?", STATUS, s.status)); // no suggestion for a report: read the article first
+  v.status = await take("status", () => choose("How sure is it?", s.status === "verified" ? [["verified", "Have I Been Pwned checked the data"], ...STATUS] : STATUS, s.status)); // no suggestion for a report: read the article first
   v.ai = await take("ai", () => choose("AI in the attack", AI, s.ai));
   v.group = await take("group", () => ask("Hacking group, or - for none", s.group || "-", (g) => g === "-" ? "" : clean(g, 60)));
-  v.groupStatus = !v.group ? "none" : await take("groupStatus", () => choose("How is the group known?", GROUP, "claimed"));
+  v.groupStatus = !v.group ? "none" : await take("groupStatus", () => choose("How is the group known?", GROUP, s.groupStatus && s.groupStatus !== "none" ? s.groupStatus : "claimed"));
   v.summary = await take("summary", () => ask("What happened, in a sentence or two", s.summary, field("summary")));
   v.sources = await take("sources", async () => {
     const list = [{ url: await ask("News article", s.sources?.[0]?.url, link), name: s.sources?.[0]?.name || "" }];
@@ -137,14 +138,52 @@ async function add() {
   say(soon);
 }
 
+const openPage = (url) => execFile(process.platform === "darwin" ? "open" : "xdg-open", [url], () => {});
+/** Asks for the new version of an entry and saves it. Returns whether it was saved. */
+async function rewrite(entry, from = null, extra = "") {
+  say(dim("Press Enter to keep what is in brackets. Links stay unless you drop them here."));
+  let links = [...entry.sources, ...(extra && !entry.sources.some((s) => s.url === extra) ? [{ url: extra }] : [])];
+  for (;;) {
+    links.forEach((s, n) => say(dim(`  ${n + 1}. ${s.url}`)));
+    const n = await ask("Drop a link by its number, or Enter to go on", "", (v) => { if (v && !links[+v - 1]) throw new Error("Type a number from the list."); return +v; });
+    if (!n) break; links = links.filter((_, k) => k !== n - 1);
+  }
+  while (links.length < 5) { const more = await ask("Another article, or Enter to go on", "", (x) => x && link(x)); if (!more) break; links.push({ url: more }); }
+  const v = await form(entry, { sources: links.slice(0, 5) });
+  show(v);
+  if (!await yes(bold("Save this in place of the entry?"))) return false;
+  const { errors } = await desk.correct(env, entry, v, { from });
+  if (errors) { say(warn(Object.values(errors).join(" "))); return false; }
+  say(soon); return true;
+}
+/** A reader says that an entry is wrong. */
+async function dispute(s) {
+  let entry = await desk.entry(env, s.entry);
+  say(`${bold(clean(s.org))}: a reader says the entry of ${clean(s.date, 10)} is wrong.`);
+  say(`${PROBLEMS[s.problem] || "Something else"}. "${clean(s.about, 1000)}"`);
+  say(`${s.ours ? "They say they work for this organisation. Nobody has checked that." : "They don't say that they work there."}${s.email ? ` Answer to: ${clean(s.email, 200)}` : " They left no address."}`);
+  const proof = publicUrl(s.proof); if (proof) say(dim(proof));
+  for (let seen = null; ; entry = await desk.entry(env, s.entry)) { // read again each time: a source may have changed it meanwhile
+    if (!entry) { say(warn("That entry is no longer on the site.")); if (await yes("Delete this report?")) await desk.reject(env, s.id); return; }
+    if (seen !== entry.rev) show(entry); seen = entry.rev;
+    const act = await choose("What now?", [...(proof ? [["open", "their page"]] : []), ["correct", "the entry"], ["take-down", "the entry, for good"], ["dismiss", "the report"], ["skip"], ["quit"]], proof ? "open" : "skip");
+    if (act === "quit" || act === "skip") return act;
+    if (act === "open") openPage(proof);
+    if (act === "dismiss" && await yes("Leave the entry as it is and delete this report?")) { await desk.reject(env, s.id); say("Dismissed."); return; }
+    if (act === "take-down" && await yes(`Take ${clean(entry.org)}, ${entry.date}, down for good? No source can bring it back.`)) { await desk.takeDown(env, entry); await desk.reject(env, s.id); say(soon); return; }
+    if (act === "correct" && await rewrite(entry, s.id, proof)) return;
+  }
+}
+
 async function queue() {
   const { feeds, broken, waiting } = await desk.overview(env);
-  const names = { "incident-details": "Incident Details", hibp: "Have I Been Pwned", gdelt: "GDELT" };
-  for (const f of feeds) if (f.error) say(warn(`${names[f.name] || f.name} isn't coming in: ${clean(f.error)} Last good check: ${f.ok_at || "never"}`));
+  const names = { "incident-details": "Incident Details", hibp: "Have I Been Pwned", alerts: "The alert email" };
+  for (const f of feeds) if (f.error) say(warn(f.name === "alerts" ? `The alert emails aren't going out: ${clean(f.error)}` : `${names[f.name] || f.name} isn't coming in: ${clean(f.error)} Last good check: ${f.ok_at || "never"}`));
   if (broken.length) say(dim(`${broken.length} outlet${broken.length === 1 ? " isn't" : "s aren't"} working. See: npm run review outlets`));
   if (!waiting.length) return say("Nothing is waiting.");
   say(`${waiting.length} waiting. None of it is public. Press Ctrl+C to stop at any time, or type q! at a question.`);
   for (const [n, s] of waiting.entries()) {
+    if (s.id.startsWith("c-")) { say(`\n${dim(`${n + 1} of ${waiting.length}`)}`); if (await dispute(s) === "quit") return; continue; }
     const news = publicUrl(s.news);
     say(`\n${dim(`${n + 1} of ${waiting.length}`)}  ${bold(clean(s.org))}, ${countryName(COUNTRIES.includes(s.country) ? s.country : "ZZ")}, ${clean(s.date, 10)}`);
     say(s.from ? `${clean(s.from)}'s headline: "${clean(s.headline)}"` : `A reader wrote: "${clean(s.summary)}"${s.group ? ` Group: ${clean(s.group)}.` : ""}${s.ai ? " Says AI was used." : ""}`);
@@ -154,7 +193,7 @@ async function queue() {
       const act = await choose("What now?", [["open", "the article"], ["publish"], ["reject"], ["skip"], ["quit"]], "open");
       if (act === "quit") return;
       if (act === "skip") next = true;
-      if (act === "open") { if (news) execFile(process.platform === "darwin" ? "open" : "xdg-open", [news], () => {}); }
+      if (act === "open") { if (news) openPage(news); }
       if (act === "reject" && await yes(`Reject ${clean(s.org)} for good?`)) { await desk.reject(env, s.id); say("Rejected."); next = true; }
       if (act === "publish") {
         if (!news) { say(warn("It has no safe article address. Reject it, or add the attack with your own link.")); continue; }
@@ -184,6 +223,12 @@ async function takeDown(q) {
   if (!await yes(`Take ${line(row)} down for good? No source can bring it back.`)) return say("Nothing changed.");
   await desk.takeDown(env, row); say(soon);
 }
+async function correct(q) {
+  const list = await desk.find(env, q || await ask("Name or id of the entry", ""));
+  if (!list.length) return say("Nothing on the site has that name.");
+  const row = await pick(list, "Which one?", (r) => `${clean(r.org)}, ${countryName(r.country)}, ${r.date}`), entry = await desk.entry(env, row.id);
+  show(entry); if (!await rewrite(entry)) say("Nothing changed.");
+}
 async function outlets([act = "list", ...name]) {
   if (act === "add") {
     const v = { name: await ask("Name", name.join(" ")), hosts: await ask("Web address, such as bbc.com", ""), feed: await ask("News feed (RSS), or Enter if it has none", "") };
@@ -204,8 +249,9 @@ async function outlets([act = "list", ...name]) {
 }
 
 try {
-  if (given.help || !["", "add", "take-down", "outlets"].includes(what)) say(HELP);
+  if (given.help || !["", "add", "correct", "take-down", "outlets"].includes(what)) say(HELP);
   else if (what === "add") await add();
+  else if (what === "correct") await correct(rest.join(" "));
   else if (what === "take-down") await takeDown(rest.join(" "));
   else if (what === "outlets") await outlets(rest);
   else await queue();
