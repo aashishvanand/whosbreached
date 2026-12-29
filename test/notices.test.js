@@ -64,3 +64,24 @@ test("a register's link stays when the feed or Have I Been Pwned renews its entr
     [r, ...more] = await rows(b); assert.equal(more.length, 0); assert.match(r.sources, /ocrportal|data\.wa\.gov/);
   }
 });
+test("a late report in the feed finds the notice by the day of the attack, whichever came first", async () => {
+  const cases = [ // the notice's day and its attack, then the feed's
+    ["2020-07-01", "", "2026-12-05", "2020-07-01"], ["2026-12-05", "2026-06-01", "2026-09-01", "2026-06-01"], ["2020-07-20", "2020-07-01", "2026-12-05", "2020-07-03"]];
+  for (const [date, started, disclosed, occurred] of cases) for (const name of ["Acme Health", "Acme Health Partners"]) for (const gone of ["", "person"]) for (const first of ["notice", "feed"]) {
+    const env = testEnv({ FEED_FROM: "2026-01-01" }), feed = record({ victim: { name, countries: ["US"] }, dates: { disclosed, occurred } }), what = [date, name, gone, first].join();
+    const steps = [() => readNotices(env, { list: [notice({ date, started })], now: NOW }), () => save(env, [feed])]; if (first === "feed") steps.reverse();
+    await steps[0](); await env.DB.prepare("UPDATE incidents SET gone = ?").bind(gone).run(); await steps[1]();
+    const [r, ...more] = await rows(env); assert.equal(more.length, 0, what); assert.deepEqual([r.record, r.gone], [feed.id, gone], what);
+  }
+  const env = testEnv({ FEED_FROM: "2026-01-01" }); await readNotices(env, { list: [notice({ date: "2026-06-10", started: "2025-11-01" })], now: NOW }); // an older attack, only told about then
+  await save(env, [record({ victim: { name: "Acme Health", countries: ["US"] }, dates: { disclosed: "2026-12-05", occurred: "2026-06-05" } })]); assert.equal((await rows(env)).length, 2);
+});
+test("a register's link stays also when the entry had the same address before", async () => {
+  const url = "https://ocrportal.hhs.gov/ocr/breach/breach_report.jsf", names = async (env) => JSON.parse((await rows(env))[0].sources).filter((s) => s.url === url).map((s) => s.name);
+  const a = testEnv(), feed = record({ victim: { name: "Acme Health", countries: ["US"] }, references: ["https://news.example.com/story", url] }); await save(a, [feed]);
+  assert.deepEqual(await names(a), ["ocrportal.hhs.gov"]); await readNotices(a, { list: [notice()], now: NOW }); assert.deepEqual(await names(a), ["US health department (HHS)"]);
+  await save(a, [feed, { ...feed, references: ["https://news.example.com/story"] }]); assert.deepEqual(await names(a), ["US health department (HHS)"]);
+  const b = testEnv(), breach = (own) => [{ Name: "Acme", Title: "Acme Health", Domain: "acme.com", BreachDate: "2026-12-01", AddedDate: "2026-12-10T08:00:00Z", Description: "In December 2026, the clinic Acme Health suffered a data breach.", DisclosureUrl: own, IsVerified: true }];
+  const read = (own, now) => readHibp(b, { fetcher: async () => Response.json(breach(own)), now, smallest: 1 });
+  await read(url, NOW); await readNotices(b, { list: [notice()], now: NOW }); await read(url, NOW + 7 * 36e5); await read(null, NOW + 14 * 36e5); assert.deepEqual(await names(b), ["US health department (HHS)"]);
+});
