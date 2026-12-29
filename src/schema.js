@@ -15,6 +15,7 @@ export const SCHEMA = [
   `CREATE INDEX IF NOT EXISTS incidents_date ON incidents (date)`,
   `CREATE INDEX IF NOT EXISTS incidents_org ON incidents (org_key, country)`,
   `CREATE TABLE IF NOT EXISTS orgs (org_key TEXT NOT NULL, country TEXT NOT NULL, org TEXT NOT NULL, logo TEXT NOT NULL DEFAULT '', tried TEXT NOT NULL DEFAULT '', PRIMARY KEY (org_key, country))`,
+  `CREATE TABLE IF NOT EXISTS sectors (record TEXT PRIMARY KEY, sector TEXT NOT NULL)`, // the feed's word for the kind of organisation: picks the icon of an entry without a logo
   `CREATE TABLE IF NOT EXISTS suggestions (id TEXT PRIMARY KEY, body TEXT NOT NULL UNIQUE, at TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS senders (who TEXT PRIMARY KEY, day TEXT NOT NULL, n INTEGER NOT NULL)`,
   // The trusted news outlets. One with no feed address is read from GDELT's public index of headlines.
