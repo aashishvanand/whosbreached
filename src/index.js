@@ -5,11 +5,12 @@ import { alertOwner } from "./alert.js";
 import { firstEntries, publish } from "./entries.js";
 import { calendar, oldest } from "./ics.js";
 import { ABOUT, countries, entries, iso, readFilters, search } from "./read.js";
-import { TEXT, isCountry, llms, lost, markdown, openapi, page, recent, robots, sitemap } from "./pages.js";
+import { TEXT, isCountry, llms, lost, markdown, openapi, page, recent, robots, shareImage, sitemap } from "./pages.js";
 import { mcp } from "./mcp.js";
 import { readFeed } from "./feed.js";
 import { readHibp } from "./hibp.js";
 import { readNews } from "./news.js";
+import { readNotices } from "./notices.js";
 import { setUp } from "./schema.js";
 
 // Sources ask programs to say who they are and where to complain.
@@ -159,6 +160,8 @@ async function answer(request, env, ctx) {
   if (method === "GET" || method === "HEAD") {
     if (OTHER.test(url.hostname)) return Response.redirect(`https://${HOST}${pathname}${url.search}`, 301);
     const short = await shortPage(request, url, env, ctx); if (short) return short;
+    const shared = /^\/og\/([a-z]{2})\.png$/.exec(pathname)?.[1];
+    if (shared && isCountry(shared)) return kept(ctx, `og/${shared}`, async () => await shareImage(env, shared.toUpperCase()) || Response.redirect(`${url.origin}/og.png`, 302));
     if (pathname === "/llms.txt") return plain(llms(), "text/plain");
     if (pathname === "/openapi.json") return plain(JSON.stringify(openapi()), "application/json");
     if (pathname === "/robots.txt") return plain(robots(), "text/plain");
@@ -202,6 +205,7 @@ export default {
     await step("first entries", () => firstEntries(e));
     await step("feed", () => readFeed(e));
     await step("have i been pwned", () => readHibp(e));
+    await step("notices", () => readNotices(e)); // once
     await step("news", () => readNews(e)); // after the two lists, which know more about each attack
     await step("publish", () => publish(e)); // before the logos, so a slow picture never holds back news
     await step("alert", () => alertOwner(e));

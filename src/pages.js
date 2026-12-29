@@ -2,6 +2,7 @@
 // plain-text versions for AI agents.
 import { COUNTRIES } from "../public/validate.js";
 import { AUTHOR, NAME, HOST } from "../public/site.js";
+import { card } from "./card.js";
 import { ABOUT, FILTERS, SURE, countries, countryName, creditOf, entries, iso, site } from "./read.js";
 
 const SHOWN = 40, DAYS = 90;
@@ -21,6 +22,13 @@ const cause = (i) => [i.ai === "confirmed" ? "AI used" : i.ai === "claimed" ? "A
 /** "Confirmed. Cause: not known yet." How certain the attack is comes first, so it can't be read as part of the cause. */
 export const standing = (i) => `${SURE[i.status][0].toUpperCase()}${SURE[i.status].slice(1)}. Cause: ${cause(i)}.`;
 
+/** The picture that goes with a shared link to a country. It names only attacks that are confirmed: a picture travels without the rest of the entry. */
+export async function shareImage(env, code) {
+  const list = await recent(env, code); if (!list.length) return null;
+  const names = [...new Set(list.filter((i) => i.status === "confirmed").map((i) => i.org))];
+  return new Response(await card(countryName(code), [`${many(list.length)} reported`, `in the last ${DAYS} days`], names), { headers: { "content-type": "image/png", "x-content-type-options": "nosniff", "cache-control": "public, max-age=3600" } });
+}
+
 /** Fills the static page with real content. The browser then takes over and draws the calendar. */
 export async function page(request, env, code = "", month = "") {
   const list = month ? await entries(env, month + "-01", month + "-31") : await recent(env, code), place = month ? monthName(month) : code && countryName(code), where = place ? ` in ${place}` : "";
@@ -28,13 +36,15 @@ export async function page(request, env, code = "", month = "") {
   const span = month ? "" : ` in the last ${DAYS} days`;
   const latest = [...new Set(list.map((i) => i.org))].slice(0, 3).join(", ");
   const about = list.length ? `${many(list.length)} reported${where}${span}, with the cause, how certain it is and the news. Latest: ${latest}.` : `Cyber attacks on companies and public bodies${where}, day by day, with the cause and the news.`;
+  // Sites keep a picture by its address, so a country's gets a new one each day.
+  const [image, alt] = code && list.length ? [`${site}/og/${code.toLowerCase()}.png?day=${iso(Date.now())}`, `${place}: ${many(list.length)} reported${span}`] : [`${site}/og.png`, `${NAME}, a calendar of cyber attacks`];
   const address = `${site}/${month || code.toLowerCase()}`; // /all is the home page for people who want everything, so it points here too
   const index = await env.DATA.get("index", { type: "json", cacheTtl: 60 }), everything = code || month ? await recent(env, "") : list;
   const link = (path, label) => `<a href="/${path}">${html(label)}</a>`, lines = [
     ["Countries", [...new Set(everything.map((i) => i.country))].filter((c) => c !== "ZZ").sort((a, b) => countryName(a).localeCompare(countryName(b))).map((c) => link(c.toLowerCase(), countryName(c)))],
     ["Months", Object.keys(index?.months || {}).reverse().map((m) => link(m, monthName(m)))]];
   const known = place ? { "@type": "BreadcrumbList", itemListElement: [{ "@type": "ListItem", position: 1, name: NAME, item: site + "/" }, { "@type": "ListItem", position: 2, name: `Cyber attacks in ${place}`, item: address }] }
-    : [{ "@type": "WebSite", name: NAME, url: site + "/" }, { "@type": "Dataset", name: "Cyber attacks and data breaches, day by day", description: "Cyber attacks on companies and public bodies since 2013: who, which country, when it was reported, the cause, how certain it is, and links to the news.", url: site + "/", isAccessibleForFree: true, creator: { "@type": "Person", name: AUTHOR.split("/").pop(), url: AUTHOR }, distribution: { "@type": "DataDownload", encodingFormat: "application/json", contentUrl: site + "/api/v1/attacks" } }];
+    : [{ "@type": "WebSite", name: NAME, url: site + "/" }, { "@type": "Dataset", name: "Cyber attacks and data breaches, day by day", description: "Cyber attacks on companies and public bodies since 2011: who, which country, when it was reported, the cause, how certain it is, and links to the news.", url: site + "/", license: "https://creativecommons.org/licenses/by/4.0/", isAccessibleForFree: true, creator: { "@type": "Person", name: AUTHOR.split("/").pop(), url: AUTHOR }, distribution: { "@type": "DataDownload", encodingFormat: "application/json", contentUrl: site + "/api/v1/attacks" } }];
   const facts = JSON.stringify({ "@context": "https://schema.org", ...(place ? known : { "@graph": known }) }).replaceAll("<", "\\u003c"); // so no text can end the element
   const item = (i) => `<article class="item"><h4>${html(i.org)}</h4><p class="where">${html(countryName(i.country))} · Reported ${longDay(i.date)}</p><p>${html(standing(i))}</p><p>${html(i.summary)}</p><div class="read">${i.sources.map((s) => `<a href="${html(s.url)}" rel="noopener noreferrer nofollow ugc">Read at ${html(s.name)}</a>`).join("")}</div></article>`;
   const tag = (name, value, key = "property") => `<meta ${key}="${name}" content="${html(value)}">`;
@@ -47,7 +57,7 @@ export async function page(request, env, code = "", month = "") {
   return new HTMLRewriter()
     .on("title", { element: (e) => { e.setInnerContent(title); } })
     .on('meta[name="description"]', set(about)).on('link[rel="canonical"]', set(address, "href"))
-    .on("head", { element: (e) => { e.append([tag("og:title", title), tag("og:description", about), tag("og:url", address), tag("og:site_name", NAME), tag("og:type", "website"), tag("og:image", `${site}/og.png`), tag("og:image:width", "1200"), tag("og:image:height", "630"), tag("og:image:alt", `${NAME}, a calendar of cyber attacks`), tag("twitter:card", "summary_large_image", "name"), `<script type="application/ld+json">${facts}</script>`, code && !list.length ? tag("robots", "noindex", "name") : ""].join(""), { html: true }); } })
+    .on("head", { element: (e) => { e.append([tag("og:title", title), tag("og:description", about), tag("og:url", address), tag("og:site_name", NAME), tag("og:type", "website"), tag("og:image", image), tag("og:image:width", "1200"), tag("og:image:height", "630"), tag("og:image:alt", alt), tag("twitter:card", "summary_large_image", "name"), `<script type="application/ld+json">${facts}</script>`, code && !list.length ? tag("robots", "noindex", "name") : ""].join(""), { html: true }); } })
     .on("body", { element: (e) => { e.setAttribute("data-country", code); e.setAttribute("data-month", month || (code && list[0]?.date.slice(0, 7)) || ""); if (env.TURNSTILE_SITEKEY && env.TURNSTILE_SECRET) e.setAttribute("data-turnstile", env.TURNSTILE_SITEKEY); } })
     .on("#finding", { element: (e) => { e.setInnerContent(place ? `Cyber attacks in ${place}` : "Who was attacked, day by day"); } })
     .on("#finding-more", { element: (e) => { e.setInnerContent(list.length ? `${many(list.length)} reported${span || where}.` : `Nothing reported${where} in the last ${DAYS} days.`); } })
@@ -108,6 +118,6 @@ export const robots = () => `User-agent: *\nAllow: /\n\nSitemap: ${site}/sitemap
 export async function sitemap(env) {
   const index = await env.DATA.get("index", { type: "json", cacheTtl: 60 }), list = await recent(env, ""), last = new Map();
   for (const i of list) for (const at of ["", i.country === "ZZ" ? null : i.country.toLowerCase()]) if (at !== null && (last.get(at) || "") < i.changed) last.set(at, i.changed);
-  for (const m of Object.keys(index?.months || {}).reverse()) last.set(m, ""); // each month, back to 2013
+  for (const m of Object.keys(index?.months || {}).reverse()) last.set(m, ""); // each month, back to 2011
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${[...last].map(([at, changed]) => `<url><loc>${site}/${at}</loc>${changed ? `<lastmod>${changed}</lastmod>` : ""}</url>`).join("")}</urlset>\n`;
 }

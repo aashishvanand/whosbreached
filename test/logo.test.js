@@ -60,5 +60,5 @@ test("the site copies a logo from another address, and deletes it after a take-d
   await set("copy:https://example.com/a.png"); assert.equal(await settleLogos(env, { fetcher: async () => new Response(PNG) }), 1);
   assert.equal(await now(), "/logo/" + id); assert.ok(env.DATA.kv.has("logo:" + id));
   await set("drop"); await settleLogos(env); assert.equal(await now(), ""); assert.ok(!env.DATA.kv.has("logo:" + id));
-  await set("copy:https://example.com/b.png"); await settleLogos(env, { fetcher: async () => new Response("no", { status: 500 }) }); assert.equal(await now(), "", "one that fails leaves initials");
+  await set("copy:https://example.com/b.png"); await settleLogos(env, { fetcher: async () => new Response("no", { status: 500 }) }); assert.equal(await now(), "", "one that fails leaves the icon");
 });

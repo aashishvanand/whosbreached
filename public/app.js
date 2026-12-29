@@ -1,6 +1,7 @@
 import { COUNTRIES, PROBLEMS, checkCorrection, checkSuggestion, hostedLogo, publicUrl } from "./validate.js";
 import { NAME } from "./site.js";
 import { LOGOS } from "./logos.js";
+import { ICONS, kindOf } from "./icons.js";
 import { store } from "./store.js";
 
 const $ = (id) => document.getElementById(id);
@@ -35,24 +36,24 @@ let path = location.pathname;
 let index = { months: {}, checked: "" }, month = today.slice(0, 7), chosen = null, asked = null, room = PER_PAGE;
 const groupsOf = (i) => (i.group || "").split(",").map((g) => g.trim()).filter(Boolean);
 
+function shape(d, look) {
+  const make = (name, given) => { const e = document.createElementNS("http://www.w3.org/2000/svg", name); for (const [k, v] of Object.entries(given)) e.setAttribute(k, v); return e; };
+  const svg = make("svg", { viewBox: "0 0 24 24" }); svg.append(make("path", { d, ...look })); return svg;
+}
+const icon = (i) => shape(ICONS[kindOf(i.org, i.sector)], { fill: "none", stroke: "currentColor", "stroke-width": "1.8", "stroke-linecap": "round", "stroke-linejoin": "round" });
 function logo(i) {
   const box = el("span", { class: "logo" + (i.ai && i.ai !== "none" ? " ai" : ""), "aria-hidden": "true" });
   const known = /^si:([a-z0-9]+)$/.exec(i.logo || "")?.[1];
   if (known && LOGOS[known]) {
-    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    svg.setAttribute("viewBox", "0 0 24 24");
-    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-    path.setAttribute("d", LOGOS[known].path); path.setAttribute("fill", "#" + LOGOS[known].hex);
-    svg.append(path); box.append(svg);
+    box.append(shape(LOGOS[known].path, { fill: "#" + LOGOS[known].hex }));
   } else if (/^\/logo\/[\w-]+$/.test(i.logo || "") || hostedLogo(i.logo)) { // our own copy, or one of the two sites that host logos
     const img = el("img", { src: i.logo, alt: "", loading: "lazy", referrerpolicy: "no-referrer" });
-    img.addEventListener("error", () => { img.remove(); box.textContent = letters(i.org); });
+    img.addEventListener("error", () => { img.replaceWith(icon(i)); });
     box.append(img);
-  } else box.textContent = letters(i.org);
+  } else box.append(icon(i));
   return box;
 }
 const rank = (i) => (i.ai !== "none" ? 2 : 0) + (i.logo ? 1 : 0); // a phone shows one tile a day, so AI attacks go first
-const letters = (org) => { const w = org.replace(/^(the|city of|bank of) /i, "").split(/\s+/); return (w.length > 1 ? w[0][0] + w[1][0] : w[0].slice(0, 2)).toUpperCase(); };
 
 // ---- Calendar ----
 function matches(i) {
@@ -165,6 +166,7 @@ function credit(i) {
   const [, from, id] = /^(INC|HIBP)-([\w.-]+)$/.exec(i.record || "") || [], out = (href, label) => el("a", { href, target: "_blank", rel: "noopener noreferrer" }, label);
   if (from === "INC") return el("p", { class: "credit" }, i.auto ? "Shortened from " : "Also in ", out("https://www.incidentdetails.com/en/incident/" + i.record.toLowerCase(), `Incident Details ${i.record}`));
   if (from === "HIBP") return el("p", { class: "credit" }, "From ", out("https://haveibeenpwned.com/Breach/" + id, "Have I Been Pwned"), ", on the day it was listed there.");
+  if (/^(HHS|WA|HI)-/.test(i.record || "")) return el("p", { class: "credit" }, "From a public register of breach notices, on the day it was reported there.");
   return i.headline && el("p", { class: "credit" }, "Added automatically from a news headline.");
 }
 function item(i) {

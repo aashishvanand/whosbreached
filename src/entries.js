@@ -5,7 +5,7 @@ import FIRST from "../data/incidents.json" with { type: "json" };
 export const toIncident = (r) => ({
   id: r.id, org: r.org, country: r.country, date: r.date, started: r.started, startedKind: r.started_kind, status: r.status,
   ai: r.ai, group: r.grp, groupStatus: r.grp_status, summary: r.summary, sources: JSON.parse(r.sources), logo: /^(copy:|drop$)/.test(r.logo) ? "" : r.logo, // those two are notes to the Worker
-  ...(r.record ? { record: r.record } : {}), ...(r.origin === "feed" ? { auto: true } : r.origin === "news" ? { headline: true } : {}), rev: r.rev, changed: r.changed,
+  ...(r.record ? { record: r.record } : {}), ...(r.sector ? { sector: r.sector } : {}), ...(r.origin === "feed" ? { auto: true } : r.origin === "news" ? { headline: true } : {}), rev: r.rev, changed: r.changed,
 });
 export const monthOf = (date) => date.slice(0, 7);
 export const markDirty = (env, ...dates) => [...new Set(dates.map(monthOf))].map((m) => env.DB.prepare("INSERT OR IGNORE INTO dirty (month) VALUES (?)").bind(m));
@@ -19,18 +19,19 @@ export function add(env, id, v, { origin, record = null, logo = "", now = Date.n
 
 /**
  * The same organisation in the same country within 45 days counts as the same attack. Have I Been Pwned can list one
- * long after it happened, so for its entries the day of the attack counts too.
+ * long after it happened, and a US register can be told late, so for their entries the day of the attack counts too.
+ * With `started`, the day of the attack that is looked for, a notice from that time counts as well, however late the report.
  */
 export const near = (a, b) => Math.abs(Date.parse(a) - Date.parse(b)) <= 45 * 864e5;
-export async function sameAttack(env, org, country, date) {
+export async function sameAttack(env, org, country, date, started = "") {
   const { results } = await env.DB.prepare("SELECT * FROM incidents WHERE org_key = ?1 AND (country = ?2 OR country = 'ZZ' OR ?2 = 'ZZ')").bind(normalOrg(org), country).all();
-  return results.filter((r) => near(r.date, date) || (r.origin === "hibp" && r.started && near(r.started, date)));
+  return results.filter((r) => near(r.date, date) || (["hibp", "notice"].includes(r.origin) && r.started && near(r.started, date)) || (r.origin === "notice" && started && near(r.started || r.date, started)));
 }
 
 /** How many days a report lies from an entry: from the day it was reported or the day it happened, whichever is nearer. */
-const apart = (r, date) => Math.min(...[r.date, r.started].filter(Boolean).map((d) => Math.abs(Date.parse(d) - Date.parse(date))));
+const apart = (r, dates) => Math.min(...[r.date, r.started].filter(Boolean).flatMap((d) => dates.filter(Boolean).map((x) => Math.abs(Date.parse(d) - Date.parse(x)))));
 /** One organisation can be attacked twice in a month: of several entries, the one nearest in time. */
-export const closest = (rows, date) => rows.reduce((best, r) => !best || apart(r, date) < apart(best, date) ? r : best, undefined);
+export const closest = (rows, ...dates) => rows.reduce((best, r) => !best || apart(r, dates) < apart(best, dates) ? r : best, undefined);
 
 /** "Casio" and "Casio Computer", "KFC Japan" and "KFC Holdings Japan": one name's words all stand in the other, in order. */
 export function alike(a, b) {
@@ -40,12 +41,19 @@ export function alike(a, b) {
   let n = 0; for (const w of y) if (w === x[n]) n++;
   return n === x.length;
 }
-/** The same attack under a slightly different name: only between a headline and another source, and only within 14 days. */
-export async function nearlySame(env, org, country, date, where = "") {
-  const first = Date.parse(date) - 14 * 864e5, last = Date.parse(date) + 14 * 864e5, d = (n) => new Date(n).toISOString().slice(0, 10);
-  const { results } = await env.DB.prepare(`SELECT * FROM incidents WHERE date BETWEEN ? AND ? ${where}`).bind(d(first), d(last)).all();
+/**
+ * The same attack under a slightly different name: only between a headline or a register's notice and another source, and
+ * only within 14 days. For a notice the day of the attack counts too, as above.
+ */
+export async function nearlySame(env, org, country, date, where = "", started = "") {
+  const around = (day) => [-14, 14].map((n) => new Date(Date.parse(day) + n * 864e5).toISOString().slice(0, 10));
+  const { results } = await env.DB.prepare(`SELECT * FROM incidents WHERE (date BETWEEN ?1 AND ?2 OR (origin = 'notice' AND (started BETWEEN ?1 AND ?2 OR CASE started WHEN '' THEN date ELSE started END BETWEEN ?3 AND ?4))) ${where}`).bind(...around(date), ...around(started || date)).all();
   return results.filter((r) => (r.country === country || r.country === "ZZ" || country === "ZZ") && alike(r.org, org));
 }
+
+/** What we call the US registers in a link. A reader that renews an entry's links knows by this name that another one added it. */
+export const REGISTERS = { HHS: "US health department (HHS)", WA: "Washington State Attorney General", HI: "Hawaii Office of Consumer Protection" };
+export const isRegister = (s) => Object.values(REGISTERS).includes(s.name);
 
 /** Puts the hand-checked first entries in, once, on an empty site. */
 export async function firstEntries(env) {
@@ -68,7 +76,7 @@ export async function publish(env) {
     const some = results.map((r) => r.month), list = JSON.stringify(some);
     await env.DB.prepare("DELETE FROM dirty WHERE month IN (SELECT value FROM json_each(?))").bind(list).run(); // first, so a change made meanwhile marks it again
     try {
-      const { results: rows } = await env.DB.prepare("SELECT * FROM incidents WHERE substr(date, 1, 7) IN (SELECT value FROM json_each(?)) AND gone = '' ORDER BY date DESC, org").bind(list).all();
+      const { results: rows } = await env.DB.prepare("SELECT i.*, s.sector FROM incidents i LEFT JOIN sectors s ON s.record = i.record WHERE substr(date, 1, 7) IN (SELECT value FROM json_each(?)) AND gone = '' ORDER BY date DESC, org").bind(list).all();
       const byMonth = new Map(some.map((m) => [m, []])); for (const r of rows) byMonth.get(monthOf(r.date)).push(toIncident(r));
       await Promise.all([...byMonth].map(([m, l]) => env.DATA.put("month:" + m, JSON.stringify(l))));
     } catch (e) { await env.DB.batch(markDirty(env, ...some)); throw e; }

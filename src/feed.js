@@ -1,11 +1,12 @@
 // Reads Incident Details (incidentdetails.com, CC BY 4.0) and keeps the calendar in step with it, with nobody involved.
 import { checkIncident, normalOrg, publicUrl, text, day, latestDay, COUNTRIES } from "../public/validate.js";
+import { SECTORS } from "../public/icons.js";
 import { usedAI } from "./ai.js";
-import { add, closest, markDirty, nearlySame, sameAttack } from "./entries.js";
+import { add, closest, isRegister, markDirty, nearlySame, sameAttack } from "./entries.js";
 
 // Raise RULES when a change to this file should also reach entries that are already here: every one of them is then
 // looked up once more, with the requests that a run has to spare.
-const RULES = 3, AGAIN = "incident-details-again";
+const RULES = 4, AGAIN = "incident-details-again";
 const NAME = "incident-details", PAGE = 200, IDS = 90; // D1 takes at most 100 values in one query
 const CC_BY = /^CC[- ]BY[- ]4\.0\b/i;
 const ID = /^INC-\d{4}-\d{1,7}$/;
@@ -118,6 +119,13 @@ export function toEntry(r, now = Date.now(), home = "") {
   return errors ? skip("failed our checks: " + Object.keys(errors).join(", ")) : { entry: value };
 }
 
+const sectorOf = (r) => (Array.isArray(r?.victim?.sectors) ? r.victim.sectors : []).find((s) => typeof s === "string" && Object.hasOwn(SECTORS, s)) || "";
+/** Keeps the sector beside the entry. It only picks an icon, so it doesn't count as a change to the entry. */
+const keepSector = (env, record, sector) => sector ? env.DB.batch([
+  env.DB.prepare("INSERT OR IGNORE INTO dirty (month) SELECT substr(date, 1, 7) FROM incidents WHERE record = ?1 AND NOT EXISTS (SELECT 1 FROM sectors WHERE record = ?1 AND sector = ?2)").bind(record, sector),
+  env.DB.prepare("INSERT INTO sectors (record, sector) VALUES (?1, ?2) ON CONFLICT (record) DO UPDATE SET sector = ?2").bind(record, sector),
+]) : null;
+
 async function getJson(fetcher, url, env) {
   const res = await fetcher(url, { redirect: "manual", signal: AbortSignal.timeout(20_000), headers: { accept: "application/json", "user-agent": env.AGENT } });
   if (res.status === 404) return null;
@@ -142,19 +150,23 @@ async function homeOf(fetcher, r, env) {
   } catch { return null; }
 }
 
-/** Links in the first list, then those of the second that fit: five at most, none twice. */
-export const mergeSources = (first, more) => { const all = [...first]; for (const s of more) if (all.length < 5 && !all.some((x) => x.url === s.url)) all.push(s); return all; };
+/** Links in the first list, then those of the second that fit: five at most, none twice. One that is in both gets the register's name, if it has one: by that it is kept later. */
+export const mergeSources = (first, more) => {
+  const all = [...first];
+  for (const s of more) { const n = all.findIndex((x) => x.url === s.url); if (n < 0) { if (all.length < 5) all.push(s); } else if (isRegister(s)) all[n] = { ...all[n], name: s.name }; }
+  return all;
+};
 const mergeLinks = (first, more) => mergeSources([], telling([...first, ...more], (s) => s.url)); // the same, without front pages when there is something better
 const isHibp = (s) => s.url.startsWith("https://haveibeenpwned.com/Breach/"); // this link is how that reader knows the attack is listed
 const FIELDS = ["org", "country", "date", "started", "started_kind", "status", "ai", "grp", "grp_status", "summary", "sources"];
-const found = (s) => isHibp(s) || !!s.date; // links that other readers added: Have I Been Pwned's page, and headlines, which carry a day
+const found = (s) => isHibp(s) || isRegister(s) || !!s.date; // links that other readers added: Have I Been Pwned's page, US registers, and headlines, which carry a day
 async function save(env, record, v, now, sure = true) {
   const mine = await env.DB.prepare("SELECT * FROM incidents WHERE record = ?").bind(record).first();
   if (!sure && mine && !mine.gone && mine.country !== "ZZ") v = { ...v, country: mine.country }; // the home country couldn't be asked this time
   if (!mine) {
-    // An entry made from a headline or from Have I Been Pwned: the feed's record knows more, so it takes that entry over
+    // An entry made from a headline, a US register or Have I Been Pwned: the feed's record knows more, so it takes that entry over
     // and keeps its links and the earlier day.
-    const thin = closest([...await sameAttack(env, v.org, v.country, v.date), ...await nearlySame(env, v.org, v.country, v.date, "AND origin IN ('news', 'hibp')")].filter((r) => r.origin === "hibp" || (r.origin === "news" && !r.record)), v.date);
+    const thin = closest([...await sameAttack(env, v.org, v.country, v.date, v.started), ...await nearlySame(env, v.org, v.country, v.date, "AND origin IN ('news', 'hibp', 'notice')", v.started)].filter((r) => ["hibp", "notice"].includes(r.origin) || (r.origin === "news" && !r.record)), v.date, v.started);
     if (thin) {
       const links = JSON.parse(thin.sources), sources = mergeLinks(mergeLinks(v.sources, links.filter(isHibp)), links);
       const date = thin.date < v.date ? thin.date : v.date, started = [v.started, thin.started].find((d) => d && d <= date) || "";
@@ -228,7 +240,7 @@ export async function readFeed(env, { fetcher = fetch, now = Date.now(), budget 
     const record = await getJson(fetcher, `${base}/incidents/${id}`, env); used++;
     if (record && !CC_BY.test(record.license)) throw new Error("The feed changed its licence.");
     let home = ""; if (record && GOOD[record.classification?.confidence] && placesOf(record).length > 1 && !(home = branchOf(record))) { home = await homeOf(fetcher, record, env); used++; }
-    return { ...(record ? toEntry(record, now, home || "") : { skip: "missing" }), sure: home !== null };
+    return { ...(record ? toEntry(record, now, home || "") : { skip: "missing" }), sure: home !== null, sector: sectorOf(record) };
   };
   /** Entries read by older rules, once more, the newest first. It only corrects: taking down stays with the list of changes. */
   const again = async () => {
@@ -239,8 +251,8 @@ export async function readFeed(env, { fetcher = fetch, now = Date.now(), budget 
     try {
       for (const { record } of results) {
         if (used + 2 > budget) return;
-        const { entry, sure } = await look(record);
-        if (entry) { const did = await save(env, record, entry, now, sure); await rehome(env, entry, now); count(did === "same" ? "looked at again" : "corrected"); }
+        const { entry, sure, sector } = await look(record);
+        if (entry) { const did = await save(env, record, entry, now, sure); await keepSector(env, record, sector); await rehome(env, entry, now); count(did === "same" ? "looked at again" : "corrected"); }
         if (!sure) return; // the home country couldn't be asked, so the next run starts with this one again
         last = record;
       }
@@ -267,8 +279,8 @@ export async function readFeed(env, { fetcher = fetch, now = Date.now(), budget 
       for (const item of page.items) {
         if (leaves(item)) { count(ours.has(item.id) && await remove(env, item.id, now) ? "removed" : "not published"); continue; }
         if (old(item)) { count("older than the calendar"); continue; }
-        const { entry, skip, sure } = await look(item.id);
-        if (entry && entry.date >= from) count(await save(env, item.id, entry, now, sure));
+        const { entry, skip, sure, sector } = await look(item.id);
+        if (entry && entry.date >= from) { count(await save(env, item.id, entry, now, sure)); await keepSector(env, item.id, sector); }
         else { count(skip || "older than the calendar"); await remove(env, item.id, now); }
       }
       more = page.more === true;

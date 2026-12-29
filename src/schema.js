@@ -8,13 +8,14 @@ export const SCHEMA = [
     ai TEXT NOT NULL,                 -- none, claimed or confirmed
     grp TEXT NOT NULL DEFAULT '', grp_status TEXT NOT NULL DEFAULT 'none',
     summary TEXT NOT NULL, sources TEXT NOT NULL, logo TEXT NOT NULL DEFAULT '',
-    origin TEXT NOT NULL,             -- person (checked by a reviewer), feed, hibp or news
-    record TEXT UNIQUE,               -- the source's own id for this attack: INC-… or HIBP-…
+    origin TEXT NOT NULL,             -- person (checked by a reviewer), feed, hibp, news or notice (a US register)
+    record TEXT UNIQUE,               -- the source's own id for this attack: INC-…, HIBP-…, or HHS-…, WA-… and HI-… for a US register
     gone TEXT NOT NULL DEFAULT '',    -- '' shows; 'feed' = withdrawn at its source; 'person' = taken down here, never comes back
     rev INTEGER NOT NULL DEFAULT 0, changed TEXT NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS incidents_date ON incidents (date)`,
   `CREATE INDEX IF NOT EXISTS incidents_org ON incidents (org_key, country)`,
   `CREATE TABLE IF NOT EXISTS orgs (org_key TEXT NOT NULL, country TEXT NOT NULL, org TEXT NOT NULL, logo TEXT NOT NULL DEFAULT '', tried TEXT NOT NULL DEFAULT '', PRIMARY KEY (org_key, country))`,
+  `CREATE TABLE IF NOT EXISTS sectors (record TEXT PRIMARY KEY, sector TEXT NOT NULL)`, // the feed's word for the kind of organisation: picks the icon of an entry without a logo
   `CREATE TABLE IF NOT EXISTS suggestions (id TEXT PRIMARY KEY, body TEXT NOT NULL UNIQUE, at TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS senders (who TEXT PRIMARY KEY, day TEXT NOT NULL, n INTEGER NOT NULL)`,
   // The trusted news outlets. One with no feed address is read from GDELT's public index of headlines.
