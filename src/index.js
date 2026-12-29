@@ -10,6 +10,7 @@ import { mcp } from "./mcp.js";
 import { readFeed } from "./feed.js";
 import { readHibp } from "./hibp.js";
 import { readNews } from "./news.js";
+import { readNotices } from "./notices.js";
 import { setUp } from "./schema.js";
 
 // Sources ask programs to say who they are and where to complain.
@@ -202,6 +203,7 @@ export default {
     await step("first entries", () => firstEntries(e));
     await step("feed", () => readFeed(e));
     await step("have i been pwned", () => readHibp(e));
+    await step("notices", () => readNotices(e)); // once
     await step("news", () => readNews(e)); // after the two lists, which know more about each attack
     await step("publish", () => publish(e)); // before the logos, so a slow picture never holds back news
     await step("alert", () => alertOwner(e));

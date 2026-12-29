@@ -165,6 +165,7 @@ function credit(i) {
   const [, from, id] = /^(INC|HIBP)-([\w.-]+)$/.exec(i.record || "") || [], out = (href, label) => el("a", { href, target: "_blank", rel: "noopener noreferrer" }, label);
   if (from === "INC") return el("p", { class: "credit" }, i.auto ? "Shortened from " : "Also in ", out("https://www.incidentdetails.com/en/incident/" + i.record.toLowerCase(), `Incident Details ${i.record}`));
   if (from === "HIBP") return el("p", { class: "credit" }, "From ", out("https://haveibeenpwned.com/Breach/" + id, "Have I Been Pwned"), ", on the day it was listed there.");
+  if (/^(HHS|WA|HI)-/.test(i.record || "")) return el("p", { class: "credit" }, "From a public register of breach notices, on the day it was reported there.");
   return i.headline && el("p", { class: "credit" }, "Added automatically from a news headline.");
 }
 function item(i) {

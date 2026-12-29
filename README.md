@@ -1,6 +1,6 @@
 # Who's Breached
 
-A public calendar of cyber attacks on companies and public bodies: the logo, the country, the cause (AI, a named hacking group, or not known yet), how certain it is, and links to the news. New attacks come in by themselves, and the history goes back to 2013. Anyone can report a missing one.
+A public calendar of cyber attacks on companies and public bodies: the logo, the country, the cause (AI, a named hacking group, or not known yet), how certain it is, and links to the news. New attacks come in by themselves, and the history goes back to 2011. Anyone can report a missing one.
 
 Live at [whosbreached.com](https://whosbreached.com). [How it works](docs/architecture.md) has the diagrams, and what happens to a report.
 
@@ -26,6 +26,7 @@ One Cloudflare Worker with static files. No framework, no build step, and nothin
 | Routes, reports, the schedule | `src/index.js` |
 | Reading Incident Details | `src/feed.js`, `src/ai.js` |
 | Reading Have I Been Pwned | `src/hibp.js` |
+| Large attacks from US public registers, put in once | `src/notices.js`, `data/notices.json`, `scripts/notices.mjs` |
 | The review command | `scripts/` |
 | Emails to the owner | `src/alert.js` |
 | Trusted news outlets, and reading their headlines | `src/news.js`, `src/headline.js`, `data/outlets.json` |
@@ -98,6 +99,7 @@ The KV store and the database already exist, and `wrangler.jsonc` holds their id
 - **Trusted news outlets.** `npm run review outlets` adds, pauses or removes one. `data/outlets.json` fills it: each `batch` there goes in once, so to add outlets to a running site, give them the next batch number. The site uses an outlet's headline, day and link, never its article text. An outlet without a feed we may use is read from [GDELT](https://www.gdeltproject.org)'s public index, which doesn't hold every outlet.
 - **What a headline may do.** Plain rules read it, not an AI model. It publishes an entry when it says that a named organisation confirmed or disclosed an attack, or when two outlets name the same one. It has to be plain to its last word: "confirms data breach affecting 2 million" publishes, but "confirms data breach claims are false", "warns of data breach scam" or a "security incident" with nothing about computers waits for a reviewer. So does any other less clear headline, or one about what followed an attack. If the attack is listed already, the headline only adds its link. When the feed's fuller record arrives, it takes the entry over. If an organisation was attacked more than once, the link goes to the attack nearest in time. At most 12 new entries a run come from headlines.
 - **Have I Been Pwned.** Its list is read every six hours, and only the list of companies: no email address is ever looked up. An entry sits on the day it was listed there, and shows the day of the attack too. Left out: anything it hasn't verified, collections of mixed data, forums for criminals, and data that was only left open or gathered from public pages. Of the links in its text, an entry shows the organisation's own notice and news, not a site's front page and not places where stolen data is searched or traded. The list gives no country, so an entry has one only when the web address or the description names it.
+- **US registers.** `data/notices.json` holds attacks on 100,000 people or more from the breach registers of the US health department (HHS), Washington State and Hawaii, taken on 29 December 2026. Those three name a cause, and only hacking or a cyberattack counts. The numbers from the two states count only their own people. The lists of California, Delaware, Texas, Idaho and Wisconsin give no cause, so they add nothing. Lists that refuse programs aren't read. The file goes in once; `scripts/notices.mjs` makes a new one, and `BATCH` in `src/notices.js` lets it in. The feed's record of the same attack takes such an entry over.
 - **Certainty.** Confirmed, data verified by Have I Been Pwned, reported but not confirmed, claimed by the attacker only, or disputed.
 - **Text that fits the label.** The feed often opens with the group's claim and says sentences later what the organisation said. When shortening would leave only the claim under "confirmed" or "disputed", the entry shows the feed's headline and the organisation's or authority's own words instead.
 - **Cause.** AI shows as "reported" when a source says it was used or suspected in the attack, and as "used" only after a reviewer has seen that the organisation or an authority confirmed it. A group is "claimed by" until an authority or security firm names it.
@@ -116,6 +118,8 @@ The KV store and the database already exist, and `wrangler.jsonc` holds their id
 Most entries come from [Incident Details](https://www.incidentdetails.com) by CE Cyber Experts, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The text is shortened, and every entry links to its record. If you run a copy of this site, keep that credit.
 
 The history, and newer large data breaches, come from [Have I Been Pwned](https://haveibeenpwned.com) by Troy Hunt, also under CC BY 4.0 and also shortened. Each of those entries links to its page there.
+
+Large US attacks, most of them from before 2025, come from the public registers of the [US health department](https://ocrportal.hhs.gov/ocr/breach/breach_report.jsf), [Washington State](https://www.atg.wa.gov/data-breach-notifications) and [Hawaii](https://cca.hawaii.gov/ocp/notices/security-breach/). Only facts are taken, in our own words, and each entry links to its register.
 
 Some headlines are found through [the GDELT Project](https://www.gdeltproject.org), which asks for this credit. Check an outlet's terms before you add its feed: the BBC, for one, asks for permission first. TechCrunch allows its feed with credit and a link. The Record, SecurityWeek and Security Affairs offer theirs openly and publish no terms for it that we could find. BleepingComputer starts paused, because its terms haven't been read yet.
 

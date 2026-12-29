@@ -1,7 +1,7 @@
 // Reads Incident Details (incidentdetails.com, CC BY 4.0) and keeps the calendar in step with it, with nobody involved.
 import { checkIncident, normalOrg, publicUrl, text, day, latestDay, COUNTRIES } from "../public/validate.js";
 import { usedAI } from "./ai.js";
-import { add, closest, markDirty, nearlySame, sameAttack } from "./entries.js";
+import { add, closest, isRegister, markDirty, nearlySame, sameAttack } from "./entries.js";
 
 // Raise RULES when a change to this file should also reach entries that are already here: every one of them is then
 // looked up once more, with the requests that a run has to spare.
@@ -142,19 +142,23 @@ async function homeOf(fetcher, r, env) {
   } catch { return null; }
 }
 
-/** Links in the first list, then those of the second that fit: five at most, none twice. */
-export const mergeSources = (first, more) => { const all = [...first]; for (const s of more) if (all.length < 5 && !all.some((x) => x.url === s.url)) all.push(s); return all; };
+/** Links in the first list, then those of the second that fit: five at most, none twice. One that is in both gets the register's name, if it has one: by that it is kept later. */
+export const mergeSources = (first, more) => {
+  const all = [...first];
+  for (const s of more) { const n = all.findIndex((x) => x.url === s.url); if (n < 0) { if (all.length < 5) all.push(s); } else if (isRegister(s)) all[n] = { ...all[n], name: s.name }; }
+  return all;
+};
 const mergeLinks = (first, more) => mergeSources([], telling([...first, ...more], (s) => s.url)); // the same, without front pages when there is something better
 const isHibp = (s) => s.url.startsWith("https://haveibeenpwned.com/Breach/"); // this link is how that reader knows the attack is listed
 const FIELDS = ["org", "country", "date", "started", "started_kind", "status", "ai", "grp", "grp_status", "summary", "sources"];
-const found = (s) => isHibp(s) || !!s.date; // links that other readers added: Have I Been Pwned's page, and headlines, which carry a day
+const found = (s) => isHibp(s) || isRegister(s) || !!s.date; // links that other readers added: Have I Been Pwned's page, US registers, and headlines, which carry a day
 async function save(env, record, v, now, sure = true) {
   const mine = await env.DB.prepare("SELECT * FROM incidents WHERE record = ?").bind(record).first();
   if (!sure && mine && !mine.gone && mine.country !== "ZZ") v = { ...v, country: mine.country }; // the home country couldn't be asked this time
   if (!mine) {
-    // An entry made from a headline or from Have I Been Pwned: the feed's record knows more, so it takes that entry over
+    // An entry made from a headline, a US register or Have I Been Pwned: the feed's record knows more, so it takes that entry over
     // and keeps its links and the earlier day.
-    const thin = closest([...await sameAttack(env, v.org, v.country, v.date), ...await nearlySame(env, v.org, v.country, v.date, "AND origin IN ('news', 'hibp')")].filter((r) => r.origin === "hibp" || (r.origin === "news" && !r.record)), v.date);
+    const thin = closest([...await sameAttack(env, v.org, v.country, v.date, v.started), ...await nearlySame(env, v.org, v.country, v.date, "AND origin IN ('news', 'hibp', 'notice')", v.started)].filter((r) => ["hibp", "notice"].includes(r.origin) || (r.origin === "news" && !r.record)), v.date, v.started);
     if (thin) {
       const links = JSON.parse(thin.sources), sources = mergeLinks(mergeLinks(v.sources, links.filter(isHibp)), links);
       const date = thin.date < v.date ? thin.date : v.date, started = [v.started, thin.started].find((d) => d && d <= date) || "";

@@ -34,7 +34,7 @@ export async function page(request, env, code = "", month = "") {
     ["Countries", [...new Set(everything.map((i) => i.country))].filter((c) => c !== "ZZ").sort((a, b) => countryName(a).localeCompare(countryName(b))).map((c) => link(c.toLowerCase(), countryName(c)))],
     ["Months", Object.keys(index?.months || {}).reverse().map((m) => link(m, monthName(m)))]];
   const known = place ? { "@type": "BreadcrumbList", itemListElement: [{ "@type": "ListItem", position: 1, name: NAME, item: site + "/" }, { "@type": "ListItem", position: 2, name: `Cyber attacks in ${place}`, item: address }] }
-    : [{ "@type": "WebSite", name: NAME, url: site + "/" }, { "@type": "Dataset", name: "Cyber attacks and data breaches, day by day", description: "Cyber attacks on companies and public bodies since 2013: who, which country, when it was reported, the cause, how certain it is, and links to the news.", url: site + "/", isAccessibleForFree: true, creator: { "@type": "Person", name: AUTHOR.split("/").pop(), url: AUTHOR }, distribution: { "@type": "DataDownload", encodingFormat: "application/json", contentUrl: site + "/api/v1/attacks" } }];
+    : [{ "@type": "WebSite", name: NAME, url: site + "/" }, { "@type": "Dataset", name: "Cyber attacks and data breaches, day by day", description: "Cyber attacks on companies and public bodies since 2011: who, which country, when it was reported, the cause, how certain it is, and links to the news.", url: site + "/", isAccessibleForFree: true, creator: { "@type": "Person", name: AUTHOR.split("/").pop(), url: AUTHOR }, distribution: { "@type": "DataDownload", encodingFormat: "application/json", contentUrl: site + "/api/v1/attacks" } }];
   const facts = JSON.stringify({ "@context": "https://schema.org", ...(place ? known : { "@graph": known }) }).replaceAll("<", "\\u003c"); // so no text can end the element
   const item = (i) => `<article class="item"><h4>${html(i.org)}</h4><p class="where">${html(countryName(i.country))} · Reported ${longDay(i.date)}</p><p>${html(standing(i))}</p><p>${html(i.summary)}</p><div class="read">${i.sources.map((s) => `<a href="${html(s.url)}" rel="noopener noreferrer nofollow ugc">Read at ${html(s.name)}</a>`).join("")}</div></article>`;
   const tag = (name, value, key = "property") => `<meta ${key}="${name}" content="${html(value)}">`;
@@ -108,6 +108,6 @@ export const robots = () => `User-agent: *\nAllow: /\n\nSitemap: ${site}/sitemap
 export async function sitemap(env) {
   const index = await env.DATA.get("index", { type: "json", cacheTtl: 60 }), list = await recent(env, ""), last = new Map();
   for (const i of list) for (const at of ["", i.country === "ZZ" ? null : i.country.toLowerCase()]) if (at !== null && (last.get(at) || "") < i.changed) last.set(at, i.changed);
-  for (const m of Object.keys(index?.months || {}).reverse()) last.set(m, ""); // each month, back to 2013
+  for (const m of Object.keys(index?.months || {}).reverse()) last.set(m, ""); // each month, back to 2011
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${[...last].map(([at, changed]) => `<url><loc>${site}/${at}</loc>${changed ? `<lastmod>${changed}</lastmod>` : ""}</url>`).join("")}</urlset>\n`;
 }
